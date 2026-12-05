@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/uppereight/haij-cli/internal/client"
+	"github.com/uppereight/haij-cli/internal/templatecheck"
 )
 
 // Handlers for the email-template (haij#1070) and contact (haij#1071)
@@ -34,7 +35,9 @@ func handleGetTemplate(ctx context.Context, c *client.Client, args map[string]an
 	if err != nil {
 		return nil, wrapAPIError(err)
 	}
-	return successResult(t), nil
+	// Like `haij templates get`: the template plus warnings for its
+	// placeholder links and form blocks with no form (#33).
+	return successResult(templatecheck.ViewOf(t)), nil
 }
 
 func handlePreviewTemplate(ctx context.Context, c *client.Client, args map[string]any) (any, error) {
@@ -70,6 +73,11 @@ func handleCreateTemplate(ctx context.Context, c *client.Client, args map[string
 	t, err := c.CreateEmailTemplate(ctx, in, key)
 	if err != nil {
 		return nil, wrapAPIError(err)
+	}
+	// A repeat returns the first draft; once it has finished generating,
+	// its blocks are checked like haij_get_template checks them.
+	if templatecheck.Finished(t) {
+		return successResult(templatecheck.ViewOf(t)), nil
 	}
 	return successResult(t), nil
 }

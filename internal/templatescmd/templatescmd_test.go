@@ -348,6 +348,7 @@ func blockedDetail(generation string) string {
 func TestTemplatesBlockWarnings(t *testing.T) {
 	gets := 0
 	clean := false
+	postGen := "pending"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -355,7 +356,7 @@ func TestTemplatesBlockWarnings(t *testing.T) {
 			_, _ = w.Write([]byte(detail("draft", "completed")))
 		case r.Method == http.MethodPost:
 			w.WriteHeader(http.StatusAccepted)
-			_, _ = w.Write([]byte(blockedDetail("pending")))
+			_, _ = w.Write([]byte(blockedDetail(postGen)))
 		default:
 			gets++
 			_, _ = w.Write([]byte(blockedDetail("completed")))
@@ -439,6 +440,18 @@ func TestTemplatesBlockWarnings(t *testing.T) {
 	_, out, _ = run(t, srv, "create", "--name", "Spring launch", "--brief", "Announce spring", "--json")
 	if _, has := envelopeOf(t, out)["data"].(map[string]any)["warnings"]; has {
 		t.Errorf("create without --wait reports warnings: %s", out)
+	}
+
+	// A repeat create returns the first draft; once it has finished
+	// generating, it is checked without --wait too.
+	postGen = "completed"
+	exit, out, errOut = run(t, srv, "create", "--name", "Spring launch", "--brief", "Announce spring", "--json")
+	if exit != 0 {
+		t.Fatalf("finished create exit=%d stderr=%s", exit, errOut)
+	}
+	checkJSON("finished create", out)
+	if _, _, errOut = run(t, srv, "create", "--name", "Spring launch", "--brief", "Announce spring"); strings.Count(errOut, "warning: ") != 3 {
+		t.Errorf("finished create (human) stderr:\n%s", errOut)
 	}
 
 	// A clean template answers an empty array, never null.

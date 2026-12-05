@@ -464,3 +464,104 @@ func TestTemplatesBlockWarnings(t *testing.T) {
 		t.Errorf("clean template printed warnings: %s", errOut)
 	}
 }
+
+// TestTemplatesLayoutAndDesign pins haij#2558: list and get show
+// use_company_layout and the template's own design, and --json carries
+// both as the server sent them.
+func TestTemplatesLayoutAndDesign(t *testing.T) {
+	body := `{"id":"` + tplID + `","name":{"en":"Welcome"},"subject":{"en":"Hi"},"description":null,"status":"published","category":null,` +
+		`"starter":false,"owner_plugin_key":null,"form_id":null,"locales":["en"],"sendable_by_api":true,"use_company_layout":true,` +
+		`"design":{"accent_color":"#ff0000","font_family":"Georgia"},"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/email_templates":
+			_, _ = w.Write([]byte(`{"data":[` + body + `}],"has_more":false,"next_cursor":null}`))
+		case "/api/v1/email_templates/" + tplID:
+			_, _ = w.Write([]byte(`{"data":` + body + `,"generation":{"status":"none"},"blocks":[]}}`))
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	configHome(t)
+
+	exit, out, _ := run(t, srv, "list")
+	if exit != 0 || !strings.Contains(out, "COMPANY_LAYOUT") {
+		t.Fatalf("list: exit=%d\n%s", exit, out)
+	}
+	rows := strings.Split(strings.TrimSpace(out), "\n")
+	if f := strings.Fields(rows[1]); f[len(f)-1] != "true" {
+		t.Errorf("list row's company layout column = %q:\n%s", f[len(f)-1], out)
+	}
+
+	exit, out, _ = run(t, srv, "get", tplID)
+	if exit != 0 {
+		t.Fatalf("get exit=%d", exit)
+	}
+	for _, want := range []string{"company_layout:  true", `design:          {"accent_color":"#ff0000","font_family":"Georgia"}`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("get lacks %q:\n%s", want, out)
+		}
+	}
+
+	exit, out, _ = run(t, srv, "get", tplID, "--json")
+	if exit != 0 {
+		t.Fatalf("get --json exit=%d", exit)
+	}
+	data := envelopeOf(t, out)["data"].(map[string]any)
+	if data["use_company_layout"] != true || data["design"].(map[string]any)["font_family"] != "Georgia" {
+		t.Errorf("get --json data = %v", data)
+	}
+}
+
+func TestTemplatesDesignBlank(t *testing.T) {
+	if got := designLine(map[string]any{}); !strings.Contains(got, "follows the workspace brand") {
+		t.Errorf("blank design = %q", got)
+	}
+	if got := designLine(map[string]any{"x": "a\x1b[31mb"}); strings.Contains(got, "\x1b") {
+		t.Errorf("design line kept an escape: %q", got)
+	}
+}
+
+// TestTemplatesPreviewContact pins haij#2558: --contact sends
+// contact_id, a locale fallback is reported, and a missing contacts scope
+// says which key to use.
+func TestTemplatesPreviewContact(t *testing.T) {
+	var query string
+	status := 200
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		if status == 403 {
+			_, _ = w.Write([]byte(`{"error":{"code":"forbidden","message":"This API key does not have contacts scope."}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":{"locale":"en","html":"<p>Hi Ada</p>","text":"Hi Ada"}}`))
+	}))
+	defer srv.Close()
+	configHome(t)
+
+	exit, out, errOut := run(t, srv, "preview", tplID, "--contact", "c-1", "--locale=de")
+	if exit != 0 || strings.TrimSpace(out) != "<p>Hi Ada</p>" {
+		t.Fatalf("preview --contact: exit=%d out=%q stderr=%s", exit, out, errOut)
+	}
+	if !strings.Contains(query, "contact_id=c-1") || !strings.Contains(query, "locale=de") {
+		t.Errorf("query = %q", query)
+	}
+	if !strings.Contains(errOut, "no de copy; rendered in en") {
+		t.Errorf("locale fallback not reported: %q", errOut)
+	}
+
+	exit, out, _ = run(t, srv, "preview", tplID, "--contact=c-1", "--json")
+	if exit != 0 || !strings.Contains(envelopeOf(t, out)["summary"].(string), "for contact c-1") {
+		t.Errorf("preview --json: exit=%d out=%s", exit, out)
+	}
+
+	status = 403
+	exit, _, errOut = run(t, srv, "preview", tplID, "--contact", "c-1")
+	if exit != 3 || !strings.Contains(errOut, "contacts scope to preview for a contact") {
+		t.Errorf("403: exit=%d stderr=%s", exit, errOut)
+	}
+}

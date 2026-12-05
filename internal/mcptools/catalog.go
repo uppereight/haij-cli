@@ -65,6 +65,7 @@ var TOOL_NAMES = []string{
 	"haij_preview_template",
 	"haij_create_template",
 	"haij_list_contacts",
+	"haij_count_contacts",
 	"haij_get_contact",
 	"haij_upsert_contact",
 	"haij_update_contact",
@@ -304,7 +305,7 @@ var tools = []Tool{
 		Name:        "haij_list_templates",
 		Title:       "List email templates",
 		Annotations: Annotations{Title: "List email templates", ReadOnlyHint: true, IdempotentHint: true},
-		Description: "Lists the tenant's email templates, starters included. name and subject are per-locale maps. Only a template with sendable_by_api true can be used by a send.",
+		Description: "Lists the tenant's email templates, starters included. name and subject are per-locale maps. Only a template with sendable_by_api true can be used by a send. use_company_layout is the effective value and design the template's own style config (a blank value follows the workspace brand); the company layout wraps the template, and its design is the one sent, only once the workspace has a layout.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -320,7 +321,7 @@ var tools = []Tool{
 		Name:        "haij_get_template",
 		Title:       "Get email template",
 		Annotations: Annotations{Title: "Get email template", ReadOnlyHint: true, IdempotentHint: true},
-		Description: "Returns an email template with its blocks, sendable_by_api and generation.status (none, pending, running, completed or failed), plus warnings: one {block_id, block_type, locale?, code, message} per block that would reach a recipient broken (code placeholder_url, rating_without_form or form_cta_without_form). Fix them in haij before the template is published.",
+		Description: "Returns an email template with its blocks, sendable_by_api, use_company_layout, design and generation.status (none, pending, running, completed or failed), plus warnings: one {block_id, block_type, locale?, code, message} per block that would reach a recipient broken (code placeholder_url, rating_without_form or form_cta_without_form). Fix them in haij before the template is published.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["template_id"],
@@ -334,13 +335,14 @@ var tools = []Tool{
 		Name:        "haij_preview_template",
 		Title:       "Preview email template",
 		Annotations: Annotations{Title: "Preview email template", ReadOnlyHint: true, IdempotentHint: true},
-		Description: "Renders one locale of an email template as {locale, html, text}, merge tags left as written. Writes nothing.",
+		Description: "Renders one locale of an email template as {locale, html, text}, merge tags left as written. With contact_id the contact.* and company.* tags render for that contact as a campaign send renders them (escaped; other tags render their fallback or nothing), which needs the contacts scope; a locale the template has no copy for then renders in the template's own language, and locale in the answer names it. Writes nothing.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["template_id"],
 			"properties": {
 				"template_id": {"type": "string", "description": "Email template uuid (v7)."},
-				"locale":      {"type": "string", "description": "Locale to render; defaults to the template's own."}
+				"locale":      {"type": "string", "description": "Locale to render; defaults to the template's own."},
+				"contact_id":  {"type": "string", "description": "Contact uuid (v7) to render the contact.* and company.* tags for. Needs the contacts scope."}
 			},
 			"additionalProperties": false
 		}`),
@@ -366,14 +368,32 @@ var tools = []Tool{
 		Name:        "haij_list_contacts",
 		Title:       "List contacts",
 		Annotations: Annotations{Title: "List contacts", ReadOnlyHint: true, IdempotentHint: true},
-		Description: "Lists contacts (needs the API key's contacts scope). email and external_id match one identifier exactly. consent.email_marketing is granted, withdrawn, denied or unknown.",
+		Description: "Lists contacts (needs the API key's contacts scope). email and external_id match one identifier exactly, tag a tag's name in any letter case, consent the email_marketing state; filters combine with AND. consent.email_marketing is granted, withdrawn, denied or unknown. With consent a page reads at most 2,000 contacts, so it can hold fewer than limit (none, even) while has_more is true: call again with next_cursor and the same filters until has_more is false.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"properties": {
 				"email":       {"type": "string", "description": "Exact email match (case-insensitive)."},
 				"external_id": {"type": "string", "description": "Exact external id match."},
+				"tag":         {"type": "string", "description": "A tag's name, in any letter case. An unknown name matches no contact."},
+				"consent":     {"type": "string", "enum": ["granted", "withdrawn", "denied"], "description": "The contact's email_marketing consent state."},
 				"cursor":      {"type": "string", "description": "Opaque cursor returned from the previous page."},
 				"limit":       {"type": "integer", "minimum": 1, "maximum": 100, "description": "Page size (1..100)."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_count_contacts",
+		Title:       "Count contacts",
+		Annotations: Annotations{Title: "Count contacts", ReadOnlyHint: true, IdempotentHint: true},
+		Description: "Counts the contacts the haij_list_contacts filters match, combined with AND; every contact without a filter (needs the contacts scope). With consent the count is exact but slower on a large company. Answers {count}.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"properties": {
+				"email":       {"type": "string", "description": "Exact email match (case-insensitive)."},
+				"external_id": {"type": "string", "description": "Exact external id match."},
+				"tag":         {"type": "string", "description": "A tag's name, in any letter case. An unknown name matches no contact."},
+				"consent":     {"type": "string", "enum": ["granted", "withdrawn", "denied"], "description": "The contact's email_marketing consent state."}
 			},
 			"additionalProperties": false
 		}`),

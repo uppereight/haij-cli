@@ -537,7 +537,7 @@ var catalog = []Command{
 			profileFlag,
 			jsonFlag,
 		},
-		Summary:    "Create a draft email template from a brief and queue its AI generation (202, uses AI credits); --wait polls until it finishes and adds data.warnings. A person publishes it in haij.",
+		Summary:    "Create a draft email template from a brief and queue its AI generation (202, uses AI credits); --wait polls until it finishes; a generated draft carries data.warnings. A person publishes it in haij.",
 		Effect:     EffectWrite,
 		Idempotent: true,
 	},

@@ -12,6 +12,7 @@ import (
 	"github.com/uppereight/haij-cli/internal/client"
 	"github.com/uppereight/haij-cli/internal/mcpserve"
 	"github.com/uppereight/haij-cli/internal/mcptools"
+	"github.com/uppereight/haij-cli/internal/templatecheck"
 )
 
 // recorded is one request a handler sent.
@@ -215,5 +216,87 @@ func TestNoConsentGrantTool(t *testing.T) {
 		if strings.Contains(name, "grant") {
 			t.Errorf("%s: consent grants are not an MCP tool", name)
 		}
+	}
+}
+
+// tplWithPlaceholders is a generated template holding #33's placeholders:
+// a "#" button and a rating with no form, next to a button that is fine.
+const tplWithPlaceholders = `{"data":{"id":"tpl1","name":{"en":"Spring"},"subject":{"en":"Hi"},"status":"draft","locales":["en"],` +
+	`"sendable_by_api":false,"generation":{"status":"completed"},"blocks":[` +
+	`{"id":"b1","block_type":"button","content":{"en":{"label":"Shop","url":"#"}},"style":{}},` +
+	`{"id":"b2","block_type":"rating","content":{"en":{"question":"How was it?","form_id":""}},"style":{}},` +
+	`{"id":"b3","block_type":"button","content":{"en":{"label":"Read","url":"https://example.com"}},"style":{}}]}}`
+
+// warningsOf reads a tool result's warnings the way a client does: from
+// the JSON text block, which is what an MCP client sees.
+func warningsOf(t *testing.T, res any) ([]map[string]any, bool) {
+	t.Helper()
+	text := res.(map[string]any)["content"].([]map[string]any)[0]["text"].(string)
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(text), &payload); err != nil {
+		t.Fatalf("result text is not JSON: %v\n%s", err, text)
+	}
+	if payload["id"] != "tpl1" {
+		t.Errorf("result lost the template's own fields: %s", text)
+	}
+	raw, has := payload["warnings"]
+	if !has {
+		return nil, false
+	}
+	list, ok := raw.([]any)
+	if !ok {
+		t.Fatalf("warnings is not an array: %v", raw)
+	}
+	out := make([]map[string]any, len(list))
+	for i, w := range list {
+		out[i] = w.(map[string]any)
+	}
+	return out, true
+}
+
+func TestTemplateToolsWarnings(t *testing.T) {
+	h, _ := handlerAgainst(t, 200, tplWithPlaceholders)
+	res, err := h(context.Background(), "haij_get_template", map[string]any{"template_id": "tpl1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, has := warningsOf(t, res)
+	if !has || len(got) != 2 ||
+		got[0]["block_id"] != "b1" || got[0]["code"] != "placeholder_url" || got[0]["locale"] != "en" ||
+		got[1]["block_id"] != "b2" || got[1]["code"] != "rating_without_form" {
+		t.Errorf("get warnings = %v", got)
+	}
+	if _, ok := res.(map[string]any)["structuredContent"].(templatecheck.View); !ok {
+		t.Errorf("structuredContent = %T, want templatecheck.View", res.(map[string]any)["structuredContent"])
+	}
+
+	// A clean template answers an empty array, never a missing key.
+	h, _ = handlerAgainst(t, 200, `{"data":{"id":"tpl1","generation":{"status":"completed"},"blocks":[]}}`)
+	res, err = h(context.Background(), "haij_get_template", map[string]any{"template_id": "tpl1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, has := warningsOf(t, res); !has || len(got) != 0 {
+		t.Errorf("clean get warnings = %v (present=%v)", got, has)
+	}
+
+	// A repeat create returns the first draft; finished, it is checked too.
+	h, _ = handlerAgainst(t, 202, tplWithPlaceholders)
+	res, err = h(context.Background(), "haij_create_template", map[string]any{"name": "Spring", "brief": "Announce spring"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, has := warningsOf(t, res); !has || len(got) != 2 {
+		t.Errorf("finished create warnings = %v (present=%v)", got, has)
+	}
+
+	// A pending draft has no blocks to judge: no warnings key.
+	h, _ = handlerAgainst(t, 202, tplDraft)
+	res, err = h(context.Background(), "haij_create_template", map[string]any{"name": "Spring", "brief": "Announce spring"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, has := warningsOf(t, res); has {
+		t.Errorf("pending create has warnings: %v", got)
 	}
 }

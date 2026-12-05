@@ -1,4 +1,7 @@
-package templatescmd
+// Package templatecheck finds the blocks of an email template that would
+// reach a recipient broken (#33): a link left as a placeholder, or a form
+// block with no form. `haij templates` and the MCP template tools share it.
+package templatecheck
 
 import (
 	"fmt"
@@ -30,19 +33,27 @@ const (
 	codeFormCTAWithoutForm = "form_cta_without_form"
 )
 
-// templateView is the --json data of `templates get` and of a finished
-// `templates create --wait`: the template as the API sends it, plus the
-// warnings the CLI found in its blocks. Warnings is always an array.
-type templateView struct {
+// View is a template as the API sends it plus the warnings found in its
+// blocks: the data of `templates get`, of a finished `templates create`,
+// and of the MCP template tools. Warnings is always an array.
+type View struct {
 	*client.EmailTemplate
 	Warnings []Warning `json:"warnings"`
 }
 
-func viewOf(t *client.EmailTemplate) templateView {
-	return templateView{EmailTemplate: t, Warnings: templateWarnings(t)}
+// ViewOf checks t and wraps it with its warnings.
+func ViewOf(t *client.EmailTemplate) View {
+	return View{EmailTemplate: t, Warnings: Warnings(t)}
 }
 
-// templateWarnings checks each block the way haij's HTML compiler will
+// Finished reports whether t's AI generation has completed or there was
+// none, so its blocks are the ones a person will publish. A draft still
+// pending or running has no blocks yet worth judging.
+func Finished(t *client.EmailTemplate) bool {
+	return t != nil && (t.Generation == nil || t.Generation.Status == "completed" || t.Generation.Status == "none" || t.Generation.Status == "")
+}
+
+// Warnings checks each block the way haij's HTML compiler will
 // render it (app/services/email_templates/html_compiler.rb):
 //
 //   - a Button with no url, or url "#", renders href="#";
@@ -54,7 +65,7 @@ func viewOf(t *client.EmailTemplate) templateView {
 // A block's content is per locale ({"en": {...}, "sv": {...}}). A
 // button's url is copy, so each locale slot is checked; a form is a
 // setting shared by every slot, so it is missing only when no slot has it.
-func templateWarnings(t *client.EmailTemplate) []Warning {
+func Warnings(t *client.EmailTemplate) []Warning {
 	warnings := []Warning{}
 	if t == nil {
 		return warnings
@@ -164,17 +175,20 @@ func idString(v any) string {
 	return "?"
 }
 
-// warningSummary is the sentence a --json summary gains when there are
+// Summary is the sentence a --json summary gains when there are
 // warnings; empty when there are none.
-func warningSummary(warnings []Warning) string {
-	if len(warnings) == 0 {
+func Summary(warnings []Warning) string {
+	switch len(warnings) {
+	case 0:
 		return ""
+	case 1:
+		return " 1 block warning: see data.warnings."
 	}
-	return fmt.Sprintf(" %d block warning%s: see data.warnings.", len(warnings), pluralS(len(warnings)))
+	return fmt.Sprintf(" %d block warnings: see data.warnings.", len(warnings))
 }
 
-// printWarnings writes one line per warning for a person, on stderr.
-func printWarnings(w io.Writer, warnings []Warning) {
+// Print writes one line per warning for a person (on stderr).
+func Print(w io.Writer, warnings []Warning) {
 	for _, wn := range warnings {
 		where := wn.BlockType
 		if wn.Locale != "" {

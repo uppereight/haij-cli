@@ -28,6 +28,7 @@ import (
 	"github.com/uppereight/haij-cli/internal/client"
 	"github.com/uppereight/haij-cli/internal/cmdutil"
 	"github.com/uppereight/haij-cli/internal/envelope"
+	"github.com/uppereight/haij-cli/internal/templatecheck"
 )
 
 // pollInterval is how often `create --wait` re-reads the template.
@@ -168,11 +169,11 @@ func runGet(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode 
 	if err != nil {
 		return emitError(err, stdout, stderr, jsonMode)
 	}
-	view := viewOf(t)
+	view := templatecheck.ViewOf(t)
 	if jsonMode {
 		env := envelope.Success(
 			view,
-			fmt.Sprintf("Template %s (%s, generation %s, sendable_by_api=%v)", t.ID, t.Status, generationStatus(t), t.SendableByAPI)+warningSummary(view.Warnings),
+			fmt.Sprintf("Template %s (%s, generation %s, sendable_by_api=%v)", t.ID, t.Status, generationStatus(t), t.SendableByAPI)+templatecheck.Summary(view.Warnings),
 			[]envelope.Breadcrumb{
 				{Action: "preview", Cmd: fmt.Sprintf("haij templates preview %s", t.ID)},
 			},
@@ -182,7 +183,7 @@ func runGet(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode 
 		return 0
 	}
 	renderTemplate(stdout, t)
-	printWarnings(stderr, view.Warnings)
+	templatecheck.Print(stderr, view.Warnings)
 	return 0
 }
 
@@ -324,8 +325,17 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	}
 
 	summary := fmt.Sprintf("Draft template %s created; generation queued. Publish it in haij once generation.status is completed.", t.ID)
+	// A repeat create returns the first draft, which may have finished
+	// generating: then its blocks are checked like `get` checks them.
+	var data any = t
+	var warnings []templatecheck.Warning
+	if templatecheck.Finished(t) {
+		view := templatecheck.ViewOf(t)
+		data, warnings = view, view.Warnings
+		summary = fmt.Sprintf("Draft template %s is generated. Review and publish it in haij.", t.ID) + templatecheck.Summary(warnings)
+	}
 	if jsonMode {
-		env := envelope.Success(t, summary, []envelope.Breadcrumb{
+		env := envelope.Success(data, summary, []envelope.Breadcrumb{
 			{Action: "check generation", Cmd: fmt.Sprintf("haij templates get %s", t.ID)},
 			{Action: "preview", Cmd: fmt.Sprintf("haij templates preview %s", t.ID)},
 		})
@@ -335,6 +345,7 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	}
 	fmt.Fprintln(stdout, summary)
 	fmt.Fprintf(stdout, "Check it with: haij templates get %s\n", t.ID)
+	templatecheck.Print(stderr, warnings)
 	return 0
 }
 
@@ -369,10 +380,10 @@ func waitForGeneration(c *client.Client, t *client.EmailTemplate, timeout time.D
 
 	// A finished draft can still hold placeholders; they are warnings, not
 	// a failure, so the exit code stays 0.
-	view := viewOf(t)
+	view := templatecheck.ViewOf(t)
 	summary := fmt.Sprintf("Draft template %s is generated. Review and publish it in haij.", t.ID)
 	if jsonMode {
-		env := envelope.Success(view, summary+warningSummary(view.Warnings), []envelope.Breadcrumb{
+		env := envelope.Success(view, summary+templatecheck.Summary(view.Warnings), []envelope.Breadcrumb{
 			{Action: "preview", Cmd: fmt.Sprintf("haij templates preview %s", t.ID)},
 		})
 		b, _ := envelope.Render(env)
@@ -381,7 +392,7 @@ func waitForGeneration(c *client.Client, t *client.EmailTemplate, timeout time.D
 	}
 	fmt.Fprintln(stdout, summary)
 	fmt.Fprintf(stdout, "Preview it with: haij templates preview %s\n", t.ID)
-	printWarnings(stderr, view.Warnings)
+	templatecheck.Print(stderr, view.Warnings)
 	return 0
 }
 

@@ -320,7 +320,7 @@ var tools = []Tool{
 		Name:        "haij_get_template",
 		Title:       "Get email template",
 		Annotations: Annotations{Title: "Get email template", ReadOnlyHint: true, IdempotentHint: true},
-		Description: "Returns an email template with its blocks, sendable_by_api and generation.status (none, pending, running, completed or failed).",
+		Description: "Returns an email template with its blocks, sendable_by_api and generation.status (none, pending, running, completed or failed), plus warnings: one {block_id, block_type, locale?, code, message} per block that would reach a recipient broken (code placeholder_url, rating_without_form or form_cta_without_form). Fix them in haij before the template is published.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["template_id"],
@@ -349,7 +349,7 @@ var tools = []Tool{
 		Name:        "haij_create_template",
 		Title:       "Create email template from a brief",
 		Annotations: Annotations{Title: "Create email template from a brief", IdempotentHint: true, OpenWorldHint: true},
-		Description: "Creates a draft email template from a brief and queues its AI generation, which uses the company's AI credits (at most 5 per minute). Answers with the draft at generation.status pending: poll haij_get_template until completed. A repeat with the same arguments returns the same draft. It never publishes or sends: a person publishes the template in haij.",
+		Description: "Creates a draft email template from a brief and queues its AI generation, which uses the company's AI credits (at most 5 per minute). Answers with the draft at generation.status pending: poll haij_get_template until completed, then read its warnings. A repeat with the same arguments returns the same draft. It never publishes or sends: a person publishes the template in haij.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["name", "brief"],

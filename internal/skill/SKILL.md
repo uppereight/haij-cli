@@ -196,6 +196,16 @@ can be used by a send. Errors: `payment_required` (402, out of AI credits),
 `ai_unavailable` (503), `ai_busy` (409, retry after a few seconds),
 `rate_limit_exceeded` (429), `validation_failed` (422, `error.details` per field).
 
+`templates get` and a finished `templates create --wait` check the blocks
+and add `data.warnings` (always an array; a person sees `warning:` lines
+on stderr). Each entry is `{block_id, block_type, locale?, code, message}`:
+`placeholder_url` (a Button whose `url` is empty or `#`, or an Image whose
+`link_url` is `#`; `locale` names the slot), `rating_without_form` (a Rating
+with no `form_id`: its options link to `#`) and `form_cta_without_form` (a
+Form CTA with no `form_id`: it renders nothing). A warning is not a failure
+and the exit code stays 0, but fix them in haij before the template is
+published and sent: the API cannot edit a template.
+
 ### `webhooks` — manage outbound webhooks
 
 ```bash

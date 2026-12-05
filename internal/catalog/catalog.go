@@ -505,7 +505,7 @@ var catalog = []Command{
 	{
 		Name:       "haij templates get",
 		Flags:      []Flag{{Name: "--id", Type: "string"}, profileFlag, jsonFlag},
-		Summary:    "Fetch one email template with its blocks, sendable_by_api and AI generation status.",
+		Summary:    "Fetch one email template with its blocks, sendable_by_api and AI generation status; data.warnings lists placeholder \"#\" links and form blocks with no form.",
 		Effect:     EffectRead,
 		Idempotent: true,
 		Args:       []Arg{{Name: "id", Required: true}},
@@ -537,7 +537,7 @@ var catalog = []Command{
 			profileFlag,
 			jsonFlag,
 		},
-		Summary:    "Create a draft email template from a brief and queue its AI generation (202, uses AI credits); --wait polls until it finishes. A person publishes it in haij.",
+		Summary:    "Create a draft email template from a brief and queue its AI generation (202, uses AI credits); --wait polls until it finishes and adds data.warnings. A person publishes it in haij.",
 		Effect:     EffectWrite,
 		Idempotent: true,
 	},

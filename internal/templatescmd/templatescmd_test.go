@@ -320,3 +320,134 @@ func TestTemplatesUsageErrors(t *testing.T) {
 		t.Errorf("templates publish must not exist (exit=%d)", exit)
 	}
 }
+
+// blockedDetail is a generated template whose blocks hold the
+// placeholders #33 is about, next to blocks that must not warn. The
+// block shape is haij's serialize_block: content per locale.
+func blockedDetail(generation string) string {
+	blocks := `[` +
+		// A button left at "#" in en; sv has a real link.
+		`{"id":"b1","zone":"body","block_type":"button","position":1,"parent_block_id":null,"column_index":null,` +
+		`"content":{"en":{"label":"Shop now","url":"#"},"sv":{"label":"Handla","url":"https://example.com/sv"}},"body_html":{},"style":{}},` +
+		// A rating with no form in any slot.
+		`{"id":"b2","zone":"body","block_type":"rating","position":2,"parent_block_id":null,"column_index":null,` +
+		`"content":{"en":{"question":"How was it?","form_id":"","style":"stars"},"sv":{"question":"Hur var det?"}},"body_html":{},"style":{}},` +
+		// A form CTA whose form sits in one slot only: a shared setting, so no warning.
+		`{"id":"b3","zone":"body","block_type":"form_cta","position":3,"parent_block_id":null,"column_index":null,` +
+		`"content":{"sv":{"form_id":"019250f0-0000-7000-8000-00000000f001","button_text":"Svara"}},"body_html":{},"style":{}},` +
+		// An image with no link is not a link: no warning.
+		`{"id":"b4","zone":"body","block_type":"image","position":4,"parent_block_id":null,"column_index":null,` +
+		`"content":{"en":{"src":"https://example.com/a.png","link_url":""}},"body_html":{},"style":{}},` +
+		// A button with no content at all renders href="#" too.
+		`{"id":5,"zone":"body","block_type":"button","position":5,"parent_block_id":null,"column_index":null,` +
+		`"content":{},"body_html":{},"style":{}}` +
+		`]`
+	return strings.Replace(detail("draft", generation), `"blocks":[]`, `"blocks":`+blocks, 1)
+}
+
+func TestTemplatesBlockWarnings(t *testing.T) {
+	gets := 0
+	clean := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case clean:
+			_, _ = w.Write([]byte(detail("draft", "completed")))
+		case r.Method == http.MethodPost:
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(blockedDetail("pending")))
+		default:
+			gets++
+			_, _ = w.Write([]byte(blockedDetail("completed")))
+		}
+	}))
+	defer srv.Close()
+	configHome(t)
+	old := pollInterval
+	pollInterval = time.Millisecond
+	defer func() { pollInterval = old }()
+
+	type want struct{ id, typ, locale, code string }
+	wanted := []want{
+		{"b1", "button", "en", "placeholder_url"},
+		{"b2", "rating", "", "rating_without_form"},
+		{"5", "button", "", "placeholder_url"},
+	}
+	checkJSON := func(name, out string) {
+		t.Helper()
+		env := envelopeOf(t, out)
+		data := env["data"].(map[string]any)
+		if data["id"] != tplID || data["blocks"] == nil {
+			t.Errorf("%s: data lost the template's own fields: %v", name, data)
+		}
+		got, ok := data["warnings"].([]any)
+		if !ok || len(got) != len(wanted) {
+			t.Fatalf("%s: warnings = %v, want %d", name, data["warnings"], len(wanted))
+		}
+		for i, w := range wanted {
+			g := got[i].(map[string]any)
+			locale, _ := g["locale"].(string)
+			if g["block_id"] != w.id || g["block_type"] != w.typ || locale != w.locale || g["code"] != w.code || g["message"] == "" {
+				t.Errorf("%s: warning %d = %v, want %+v", name, i, g, w)
+			}
+		}
+		if !strings.Contains(env["summary"].(string), "3 block warnings") {
+			t.Errorf("%s: summary = %q", name, env["summary"])
+		}
+	}
+
+	// get --json: the warnings ride in data, the exit code stays 0.
+	exit, out, errOut := run(t, srv, "get", tplID, "--json")
+	if exit != 0 {
+		t.Fatalf("get --json exit=%d stderr=%s", exit, errOut)
+	}
+	checkJSON("get", out)
+
+	// get for a person: one stderr line per warning.
+	exit, out, errOut = run(t, srv, "get", tplID)
+	if exit != 0 {
+		t.Fatalf("get exit=%d stderr=%s", exit, errOut)
+	}
+	if !strings.Contains(out, "blocks:          5") {
+		t.Errorf("get output:\n%s", out)
+	}
+	for _, line := range []string{
+		`warning: block b1 (button, en): button block url is "#"`,
+		`warning: block b2 (rating): rating block has no form_id`,
+		`warning: block 5 (button): button block url is empty`,
+	} {
+		if !strings.Contains(errOut, line) {
+			t.Errorf("stderr lacks %q:\n%s", line, errOut)
+		}
+	}
+	if strings.Contains(errOut, "b3") || strings.Contains(errOut, "b4") || strings.Contains(errOut, ", sv)") {
+		t.Errorf("stderr warns about a block that is fine:\n%s", errOut)
+	}
+
+	// create --wait: same warnings once generation completes, exit 0.
+	exit, out, errOut = run(t, srv, "create", "--name", "Spring launch", "--brief", "Announce spring", "--wait", "--json")
+	if exit != 0 {
+		t.Fatalf("create --wait exit=%d stderr=%s out=%s", exit, errOut, out)
+	}
+	checkJSON("create --wait", out)
+	exit, _, errOut = run(t, srv, "create", "--name", "Spring launch", "--brief", "Announce spring", "--wait")
+	if exit != 0 || strings.Count(errOut, "warning: ") != 3 {
+		t.Errorf("create --wait (human) exit=%d stderr:\n%s", exit, errOut)
+	}
+
+	// create without --wait has no generated blocks to judge: no warnings key.
+	_, out, _ = run(t, srv, "create", "--name", "Spring launch", "--brief", "Announce spring", "--json")
+	if _, has := envelopeOf(t, out)["data"].(map[string]any)["warnings"]; has {
+		t.Errorf("create without --wait reports warnings: %s", out)
+	}
+
+	// A clean template answers an empty array, never null.
+	clean = true
+	_, out, errOut = run(t, srv, "get", tplID, "--json")
+	if !strings.Contains(out, `"warnings": []`) && !strings.Contains(out, `"warnings":[]`) {
+		t.Errorf("clean template warnings not []: %s", out)
+	}
+	if _, _, errOut = run(t, srv, "get", tplID); errOut != "" {
+		t.Errorf("clean template printed warnings: %s", errOut)
+	}
+}

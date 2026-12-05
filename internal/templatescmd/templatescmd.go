@@ -168,10 +168,11 @@ func runGet(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode 
 	if err != nil {
 		return emitError(err, stdout, stderr, jsonMode)
 	}
+	view := viewOf(t)
 	if jsonMode {
 		env := envelope.Success(
-			t,
-			fmt.Sprintf("Template %s (%s, generation %s, sendable_by_api=%v)", t.ID, t.Status, generationStatus(t), t.SendableByAPI),
+			view,
+			fmt.Sprintf("Template %s (%s, generation %s, sendable_by_api=%v)", t.ID, t.Status, generationStatus(t), t.SendableByAPI)+warningSummary(view.Warnings),
 			[]envelope.Breadcrumb{
 				{Action: "preview", Cmd: fmt.Sprintf("haij templates preview %s", t.ID)},
 			},
@@ -181,6 +182,7 @@ func runGet(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode 
 		return 0
 	}
 	renderTemplate(stdout, t)
+	printWarnings(stderr, view.Warnings)
 	return 0
 }
 
@@ -365,9 +367,12 @@ func waitForGeneration(c *client.Client, t *client.EmailTemplate, timeout time.D
 		return cmdutil.Emit(env, stdout, stderr, jsonMode, 1)
 	}
 
+	// A finished draft can still hold placeholders; they are warnings, not
+	// a failure, so the exit code stays 0.
+	view := viewOf(t)
 	summary := fmt.Sprintf("Draft template %s is generated. Review and publish it in haij.", t.ID)
 	if jsonMode {
-		env := envelope.Success(t, summary, []envelope.Breadcrumb{
+		env := envelope.Success(view, summary+warningSummary(view.Warnings), []envelope.Breadcrumb{
 			{Action: "preview", Cmd: fmt.Sprintf("haij templates preview %s", t.ID)},
 		})
 		b, _ := envelope.Render(env)
@@ -376,6 +381,7 @@ func waitForGeneration(c *client.Client, t *client.EmailTemplate, timeout time.D
 	}
 	fmt.Fprintln(stdout, summary)
 	fmt.Fprintf(stdout, "Preview it with: haij templates preview %s\n", t.ID)
+	printWarnings(stderr, view.Warnings)
 	return 0
 }
 
@@ -493,7 +499,8 @@ const helpText = `haij templates — email templates
 
 Subcommands:
   list      List templates (--status draft|published|archived, --category marketing|transactional|notification)
-  get       Fetch a template; shows sendable_by_api and the AI generation status
+  get       Fetch a template; shows sendable_by_api and the AI generation status, and
+            warns about placeholder "#" links and form blocks with no form
   preview   Render one locale (--locale, default the template's own); --text for plain text
   create    Create a draft from a brief and queue its AI generation (--wait to poll until done)
 

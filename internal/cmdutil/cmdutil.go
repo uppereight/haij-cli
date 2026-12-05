@@ -268,6 +268,27 @@ func TerminalSafe(s string) string {
 	}, s)
 }
 
+// TerminalSafeText is TerminalSafe for multi-line text: newlines and
+// tabs stay, a carriage return is dropped, and every other control
+// character or bidi override becomes "?". Use it for a rendered body
+// that can carry third-party text, such as a template preview for a
+// contact.
+func TerminalSafeText(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n', r == '\t':
+			return r
+		case r == '\r':
+			return -1
+		case unicode.IsControl(r),
+			r >= 0x202A && r <= 0x202E,
+			r >= 0x2066 && r <= 0x2069:
+			return '?'
+		}
+		return r
+	}, s)
+}
+
 // FieldErrorLines flattens a 422's details, {"brief": ["can't be
 // blank"], ...}, into sorted "brief: can't be blank" lines for a human.
 func FieldErrorLines(details any) []string {

@@ -565,3 +565,26 @@ func TestTemplatesPreviewContact(t *testing.T) {
 		t.Errorf("403: exit=%d stderr=%s", exit, errOut)
 	}
 }
+
+// TestTemplatesPreviewTerminalSafe: a contact's name typed into a public
+// form reaches the preview body; an escape in it never reaches the
+// terminal, and the line breaks stay. --json is left to encoding/json.
+func TestTemplatesPreviewTerminalSafe(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"locale":"en","html":"<p>Hi \u001b[2JAda</p>\n<p>Bye</p>","text":"Hi \u001b]0;pwned\u0007Ada\nBye"}}`))
+	}))
+	defer srv.Close()
+	configHome(t)
+
+	for _, args := range [][]string{{"preview", tplID, "--contact", "c-1"}, {"preview", tplID, "--contact", "c-1", "--text"}} {
+		exit, out, _ := run(t, srv, args...)
+		if exit != 0 || strings.ContainsAny(out, "\x1b\x07") || !strings.Contains(out, "\n") {
+			t.Errorf("%v: exit=%d out=%q", args, exit, out)
+		}
+	}
+	_, out, _ := run(t, srv, "preview", tplID, "--contact", "c-1", "--json")
+	if !strings.Contains(out, `\u001b`) {
+		t.Errorf("--json lost the server's text: %s", out)
+	}
+}

@@ -251,12 +251,15 @@ func runPreview(c *client.Client, args []string, stdout, stderr io.Writer, jsonM
 		return 0
 	}
 	if fallback != "" {
-		fmt.Fprintf(stderr, "note: %s\n", fallback)
+		fmt.Fprintf(stderr, "note: %s\n", safe(fallback))
 	}
+	// With --contact the body carries the contact's name and email, which
+	// anyone can type into a public form: HTML escaping leaves an ESC as it
+	// is, so the terminal gets the text through TerminalSafeText.
 	if text {
-		fmt.Fprintln(stdout, p.Text)
+		fmt.Fprintln(stdout, cmdutil.TerminalSafeText(p.Text))
 	} else {
-		fmt.Fprintln(stdout, p.HTML)
+		fmt.Fprintln(stdout, cmdutil.TerminalSafeText(p.HTML))
 	}
 	return 0
 }

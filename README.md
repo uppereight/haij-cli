@@ -83,6 +83,19 @@ command without writing `config.json` (`HAIJ_BASE_URL` sets the server, default
 Only `--profile` outranks `HAIJ_API_KEY`, so don't leave it exported in a shell
 where you want your stored profiles.
 
+## Upgrading to 0.14
+
+`--legacy-envelope` and `HAIJ_LEGACY_ENVELOPE` are removed in 0.14. Since 0.13.0 a list
+command's `--json` puts the list at `data` and its paging at `meta`:
+
+```bash
+haij forms list --json | jq '.data[]'               # was .data.forms[] before 0.13
+haij contacts list --json | jq '.meta.next_cursor'   # was .data.next_cursor
+```
+
+The flag and the variable give the pre-0.13 shape back, with a warning on stderr, for
+the 0.13 releases only. Move scripts to `.data[]` and `.meta` before upgrading.
+
 ## Add-ons
 
 A command `haij` does not know runs an add-on: a program named `haij-<name>` on your

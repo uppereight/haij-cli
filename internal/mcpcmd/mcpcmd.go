@@ -214,6 +214,12 @@ func newToolCallHandler(c *client.Client) mcpserve.ToolCallHandler {
 			return handleUpdateContact(ctx, c, args)
 		case "haij_withdraw_consent":
 			return handleWithdrawConsent(ctx, c, args)
+		case "haij_get_env":
+			return handleGetEnv(ctx, c)
+		case "haij_get_brand":
+			return handleGetBrand(ctx, c)
+		case "haij_get_email_layout":
+			return handleGetEmailLayout(ctx, c)
 		}
 		return nil, &codedError{code: "tool_not_found", status: 404, message: "no live handler for " + name}
 	}

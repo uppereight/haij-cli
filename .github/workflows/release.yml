@@ -58,4 +58,10 @@ jobs:
           if [[ "$TAG" == *-* ]]; then
             flags+=(--prerelease)
           fi
+          # .github/release-notes.md (deprecations and the like) goes ahead
+          # of the generated notes; gh prepends --notes to them. Its HTML
+          # comment is not rendered.
+          if grep -q '[^[:space:]]' <(sed '/<!--/,/-->/d' .github/release-notes.md 2>/dev/null); then
+            flags+=(--notes "$(cat .github/release-notes.md)")
+          fi
           gh release create "$TAG" dist/*.tar.gz dist/SHA256SUMS dist/haij.rb "${flags[@]}"

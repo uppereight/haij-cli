@@ -164,6 +164,13 @@ var catalog = []Command{
 		Idempotent: true,
 	},
 	{
+		Name:       "haij auth entitlements",
+		Flags:      []Flag{profileFlag, jsonFlag},
+		Summary:    "Ask haij, live, whether the company may use the CLI and MCP and why (plan_entitled, admin_granted or plan_not_entitled), with the upgrade link.",
+		Effect:     EffectRead,
+		Idempotent: true,
+	},
+	{
 		Name:       "haij auth logout",
 		Flags:      []Flag{profileFlag, jsonFlag},
 		Summary:    "Clear the active profile's token (preserves the rest of the config).",
@@ -221,7 +228,7 @@ var catalog = []Command{
 		Flags: []Flag{
 			{Name: "--title", Type: "string", Required: true},
 			{Name: "--description", Type: "string"},
-			{Name: "--display-mode", Type: "string"},
+			{Name: "--display-mode", Type: "enum", Values: []string{"all_on_page", "one_per_page", "hybrid"}},
 			{Name: "--idempotency-key", Type: "string"},
 			{Name: "--no-idempotency", Type: "bool"},
 			profileFlag,
@@ -297,8 +304,9 @@ var catalog = []Command{
 			profileFlag,
 			jsonFlag,
 		},
-		Summary:    "Submit an entry; a repeat with the same --form-id, --external-id and --data within 24 hours returns the first entry, marked replayed: true (Idempotency-Key). haij does not store the external id.",
+		Summary:    "Submit an entry to a published form; like a web submission it fires the entry.created webhooks, the form's notification and confirmation emails and its workflows. A repeat with the same --form-id, --external-id and --data within 24 hours returns the first entry, marked replayed: true (Idempotency-Key). haij does not store the external id.",
 		Effect:     EffectWrite,
+		External:   true,
 		Idempotent: true,
 	},
 
@@ -387,9 +395,10 @@ var catalog = []Command{
 			profileFlag,
 			jsonFlag,
 		},
-		Summary: "Execute a published workflow with a payload.",
-		Effect:  EffectWrite,
-		Args:    []Arg{{Name: "id", Required: true}},
+		Summary:  "Execute a published workflow with a payload; its steps run for real (emails, webhooks).",
+		Effect:   EffectWrite,
+		External: true,
+		Args:     []Arg{{Name: "id", Required: true}},
 	},
 
 	// ---- webhooks (5) -------------------------------------------------
@@ -793,6 +802,14 @@ var catalog = []Command{
 			jsonFlag,
 		},
 		Summary:    "Move an archived form back to draft (inverse of `haij forms archive`). --no-idempotency is still accepted and changes nothing.",
+		Effect:     EffectWrite,
+		Idempotent: true,
+		Args:       []Arg{{Name: "id", Required: true}},
+	},
+	{
+		Name:       "haij forms unpublish",
+		Flags:      []Flag{{Name: "--id", Type: "string"}, profileFlag, jsonFlag},
+		Summary:    "Move a published form back to draft (inverse of `haij forms publish`); its public link stops answering. Every run reaches haij (no Idempotency-Key).",
 		Effect:     EffectWrite,
 		Idempotent: true,
 		Args:       []Arg{{Name: "id", Required: true}},

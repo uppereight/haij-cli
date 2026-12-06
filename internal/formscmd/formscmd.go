@@ -90,6 +90,10 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 		run = func(c *client.Client, name string) int {
 			return runRestore(c, name, args[1:], stdout, stderr, jsonMode)
 		}
+	case "unpublish":
+		run = func(c *client.Client, name string) int {
+			return runUnpublish(c, args[1:], stdout, stderr, jsonMode)
+		}
 	case "update":
 		run = func(c *client.Client, _ string) int { return runUpdate(c, args[1:], stdout, stderr, jsonMode) }
 	case "fields":
@@ -379,6 +383,11 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 		)
 		return emit(env, stdout, stderr, jsonMode, 2)
 	}
+	if in.DisplayMode != "" {
+		if code := checkDisplayMode(in.DisplayMode, stdout, stderr, jsonMode); code != 0 {
+			return code
+		}
+	}
 
 	// Auto-generate Idempotency-Key unless explicitly disabled (#22): a
 	// rerun within 24 hours returns the first form instead of a second
@@ -562,6 +571,36 @@ func runRestore(c *client.Client, profileName string, args []string, stdout, std
 	return 0
 }
 
+// runUnpublish implements `haij forms unpublish <id>` (#52): DELETE on the
+// publication resource moves a published form back to draft and its
+// public link stops answering. No Idempotency-Key (#47): every run
+// reaches haij, and the status printed is the one haij answered.
+func runUnpublish(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	id, _ := parseTransitionArgs(args)
+	if id == "" {
+		return emit(envelope.Failure("missing_form_id", "haij forms unpublish requires <form_id>", nil), stdout, stderr, jsonMode, 2)
+	}
+	form, err := c.UnpublishForm(context.Background(), id)
+	if err != nil {
+		return emitClientError(err, stdout, stderr, jsonMode)
+	}
+	summary := fmt.Sprintf("Form %s is %s; its public link no longer answers", form.ID, form.Status)
+	if form.Status == "published" {
+		summary = fmt.Sprintf("Form %s is still published", form.ID)
+	}
+	if jsonMode {
+		env := envelope.Success(form, summary, []envelope.Breadcrumb{
+			{Action: "view form", Cmd: fmt.Sprintf("haij forms get %s", form.ID)},
+			{Action: "publish again", Cmd: fmt.Sprintf("haij forms publish %s", form.ID)},
+		})
+		b, _ := envelope.Render(env)
+		fmt.Fprintln(stdout, string(b))
+		return 0
+	}
+	fmt.Fprintf(stdout, "Unpublished form %s (status=%s)\n", form.ID, form.Status)
+	return 0
+}
+
 // parseTransitionArgs extracts <id> and --idempotency-key from publish /
 // archive / restore argument lists. --no-idempotency is still accepted
 // and changes nothing: these commands derive no key since #47.
@@ -625,6 +664,11 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 	}
 	if in.Title == nil && in.Description == nil && in.DisplayMode == nil {
 		return emit(envelope.Failure("nothing_to_update", "haij forms update needs --title, --description or --display-mode", nil), stdout, stderr, jsonMode, 2)
+	}
+	if in.DisplayMode != nil {
+		if code := checkDisplayMode(*in.DisplayMode, stdout, stderr, jsonMode); code != 0 {
+			return code
+		}
 	}
 	form, err := c.UpdateForm(context.Background(), id, in)
 	if err != nil {
@@ -772,6 +816,25 @@ func exitForStatus(status int) int {
 	}
 }
 
+// displayModes are the values haij takes for a form's display_mode
+// (FormCreateRequest / FormUpdateRequest in its openapi.yaml), the same
+// list the catalogue gives --display-mode on create and update (#50).
+var displayModes = []string{"all_on_page", "one_per_page", "hybrid"}
+
+// checkDisplayMode refuses a --display-mode haij does not take, before
+// anything is sent; 0 means it is one of displayModes.
+func checkDisplayMode(mode string, stdout, stderr io.Writer, jsonMode bool) int {
+	for _, m := range displayModes {
+		if mode == m {
+			return 0
+		}
+	}
+	env := envelope.Failure("validation_failed",
+		fmt.Sprintf("--display-mode=%q is not one of %s", mode, strings.Join(displayModes, ", ")),
+		[]map[string]string{{"field": "display_mode", "message": "must be one of " + strings.Join(displayModes, ", ")}})
+	return emit(env, stdout, stderr, jsonMode, 2)
+}
+
 // renderFormsTable prints a tab-aligned summary table.
 func renderFormsTable(out io.Writer, forms []client.Form) {
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
@@ -829,6 +892,7 @@ Subcommands:
   publish   Flip a draft form to published and print its public link
   archive   Move a form to archived state
   restore   Move an archived form back to draft
+  unpublish Move a published form back to draft; its public link stops answering
   update    Change a form's --title, --description or --display-mode
   fields    List, add, update and remove a form's fields (haij forms fields --help)
 

@@ -90,6 +90,10 @@ haij auth login --api-key haij_xxx --profile prod
 # and the tenant comes from the server)
 haij auth whoami --json
 
+# Ask haij, live, whether the company may use the CLI and MCP and why
+# (data.reason: plan_entitled, admin_granted or plan_not_entitled)
+haij auth entitlements --json
+
 # Drop the active profile's token (config preserved)
 haij auth logout
 ```
@@ -137,6 +141,9 @@ haij forms update <form_id> --title "Lead capture 2026" --display-mode one_per_p
 
 # Move from draft to published; prints the public link (data.widget_url)
 haij forms publish <form_id>
+
+# Back to draft: the public link stops answering
+haij forms unpublish <form_id>
 
 # Archive a published form, and move it back to draft
 haij forms archive <form_id>
@@ -457,7 +464,9 @@ Tools: forms (`haij_list_forms`, `haij_get_form`, `haij_create_form`,
 `haij_run_workflow`, `haij_search`, email templates (`haij_list_templates`,
 `haij_get_template`, `haij_preview_template`, `haij_create_template`) and
 contacts (`haij_list_contacts`, `haij_count_contacts`, `haij_get_contact`, `haij_upsert_contact`,
-`haij_update_contact`, `haij_withdraw_consent`). The contacts tools need the
+`haij_update_contact`, `haij_withdraw_consent`), and the workspace reads
+`haij_get_env`, `haij_get_brand` and `haij_get_email_layout` (the data of
+`env pull`, `brand get` and `layout get`). The contacts tools need the
 key's `contacts` scope. Unlike `haij forms fields update --config`, the
 `haij_update_field` tool MERGES `config` into the field's current one (a key
 set to null is removed). `haij_remove_field` is destructive: it also deletes
@@ -509,7 +518,7 @@ haij doctor --json
   `--idempotency-key`, another `--external-id` (`entries create`) or
   another `--label` (`webhooks create`) makes a new request.
 - State changes derive no key, so every run reaches haij: `forms
-  publish`, `archive` and `restore`, `workflows update` and `publish`,
+  publish`, `unpublish`, `archive` and `restore`, `workflows update` and `publish`,
   `webhooks retry`, `contacts consent grant`. Before 0.13.2 they did, and
   a repeat within 24h after the state changed in between reported success
   and did nothing. `--no-idempotency` is still accepted there and changes

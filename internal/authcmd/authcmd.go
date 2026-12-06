@@ -108,6 +108,8 @@ func Run(args []string, globalProfileFlag string, jsonMode bool, stdout, stderr 
 		run = runLogout
 	case "whoami":
 		run = runWhoami
+	case "entitlements":
+		run = runEntitlements
 	case "login":
 		run = runLogin
 	default:
@@ -268,6 +270,89 @@ func runWhoami(args []string, globalProfileFlag string, jsonMode bool, stdout, s
 		},
 	)
 	return emit(env, stdout, stderr, jsonMode, 0)
+}
+
+// runEntitlements implements `haij auth entitlements` (#52): GET
+// /api/v1/entitlements, live, for the active profile's company. It reads
+// and writes nothing locally; the cached copy that gates every command
+// keeps its own 24-hour cadence.
+func runEntitlements(args []string, globalProfileFlag string, jsonMode bool, stdout, stderr io.Writer) int {
+	flagProfile := globalProfileFlag
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--profile":
+			if i+1 < len(args) {
+				flagProfile = args[i+1]
+				i++
+			}
+		case "--json":
+			jsonMode = true
+		}
+	}
+	p, _, res, err := profile.LoadAndResolve(profile.ResolveOptions{
+		Flag: flagProfile,
+		Env:  os.Getenv("HAIJ_PROFILE"),
+	})
+	if err != nil {
+		return emitProfileError(err, stdout, stderr, jsonMode)
+	}
+	if !p.Authenticated() {
+		return emit(envelope.Failure(
+			"profile_not_authenticated",
+			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, res.Name),
+			map[string]string{"profile": res.Name},
+		), stdout, stderr, jsonMode, 1)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ent, err := loginFactory(p.BaseURL, p.Token).Entitlements(ctx)
+	if err != nil {
+		// cmdutil.EmitClientError's mapping; authcmd cannot import cmdutil
+		// (cmdutil imports it).
+		code, exit := "network_error", 1
+		var apiErr *client.APIError
+		if errors.As(err, &apiErr) {
+			code = apiErr.Code
+			switch apiErr.Status {
+			case 401:
+				exit = 4
+			case 403:
+				exit = 3
+			case 404:
+				exit = 5
+			}
+		}
+		env := envelope.Failure(code, err.Error(), map[string]string{"base_url": p.BaseURL})
+		env.Breadcrumbs = []envelope.Breadcrumb{{Action: "diagnose", Cmd: "haij doctor"}}
+		return emit(env, stdout, stderr, jsonMode, exit)
+	}
+	// upgrade_url comes as a path on the company's haij.
+	if strings.HasPrefix(ent.UpgradeURL, "/") {
+		ent.UpgradeURL = strings.TrimRight(p.BaseURL, "/") + ent.UpgradeURL
+	}
+	summary := fmt.Sprintf("CLI %s, MCP %s (%s)", allowed(ent.CLI), allowed(ent.MCP), ent.Reason)
+	env := envelope.Success(ent, summary, []envelope.Breadcrumb{
+		{Action: "whose key this is", Cmd: "haij auth whoami"},
+	})
+	if !ent.CLI || !ent.MCP {
+		env.Breadcrumbs = append(env.Breadcrumbs, envelope.Breadcrumb{Action: "upgrade the plan", Cmd: "open " + ent.UpgradeURL})
+	}
+	if jsonMode {
+		return emit(env, stdout, stderr, true, 0)
+	}
+	fmt.Fprintf(stdout, "cli:     %s\nmcp:     %s\nreason:  %s\n", allowed(ent.CLI), allowed(ent.MCP), ent.Reason)
+	if !ent.CLI || !ent.MCP {
+		fmt.Fprintf(stdout, "upgrade: %s\n", ent.UpgradeURL)
+	}
+	return 0
+}
+
+func allowed(ok bool) string {
+	if ok {
+		return "allowed"
+	}
+	return "not allowed"
 }
 
 // runLogin writes a profile from --api-key and then probes
@@ -563,9 +648,10 @@ func emitProfileError(err error, stdout, stderr io.Writer, jsonMode bool) int {
 const helpText = `haij auth — manage CLI profiles
 
 Subcommands:
-  login   Write a profile to ~/.config/haij/config.json
-  logout  Clear the active profile's token
-  whoami  Print the active profile's identity
+  login         Write a profile to ~/.config/haij/config.json
+  logout        Clear the active profile's token
+  whoami        Print the active profile's identity
+  entitlements  Ask haij whether the company may use the CLI and MCP, and why
 
 Common flags:
   --profile <name>   Override the active profile

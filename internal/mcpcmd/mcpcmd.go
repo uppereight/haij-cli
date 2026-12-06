@@ -262,6 +262,21 @@ func successResult(payload any) map[string]any {
 	}
 }
 
+// writeResult is successResult for a write that sent an Idempotency-Key.
+// When haij answered from its key cache (#47) the payload is the same,
+// a second text block says nothing was done now, and _meta carries
+// "haij/replayed": true.
+func writeResult(payload any, info *client.ResponseInfo) map[string]any {
+	res := successResult(payload)
+	if info == nil || !info.Replayed {
+		return res
+	}
+	res["content"] = append(res["content"].([]map[string]any),
+		map[string]any{"type": "text", "text": cmdutil.ReplayNotice})
+	res["_meta"] = map[string]any{"haij/replayed": true}
+	return res
+}
+
 // ---- handler stubs -----------------------------------------------------
 //
 // Each handler decodes the relevant arguments, calls the REST client,
@@ -392,11 +407,12 @@ func handleCreateEntry(ctx context.Context, c *client.Client, args map[string]an
 		key = client.IdempotencyKey("mcp", "entries.create",
 			[]string{"--form-id=" + id, "--external-id=" + v, "--data=" + string(b)})
 	}
-	entry, err := c.CreateEntry(ctx, in, key)
+	var info client.ResponseInfo
+	entry, err := c.CreateEntry(client.WithResponseInfo(ctx, &info), in, key)
 	if err != nil {
 		return nil, wrapAPIError(err)
 	}
-	return successResult(entry), nil
+	return writeResult(entry, &info), nil
 }
 
 func handleRunWorkflow(ctx context.Context, c *client.Client, args map[string]any) (any, error) {
@@ -409,11 +425,12 @@ func handleRunWorkflow(ctx context.Context, c *client.Client, args map[string]an
 	if v, ok := args["idempotency_key"].(string); ok {
 		idemp = v
 	}
-	exec, err := c.RunWorkflow(ctx, id, payload, idemp)
+	var info client.ResponseInfo
+	exec, err := c.RunWorkflow(client.WithResponseInfo(ctx, &info), id, payload, idemp)
 	if err != nil {
 		return nil, wrapAPIError(err)
 	}
-	return successResult(exec), nil
+	return writeResult(exec, &info), nil
 }
 
 // handleSearch is the haij_search adapter (spec 30 test #88): one page

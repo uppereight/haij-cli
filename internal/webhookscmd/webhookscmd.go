@@ -248,11 +248,18 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	if generated {
 		keyArgs = append(keyArgs, "nonce="+newSecret())
 	}
+	// With --secret a rerun within 24 hours returns the first webhook,
+	// which may since have been deleted; that answer is a replay, flagged
+	// as one (#47). The label is part of the key, so another label makes
+	// a new request.
 	idempotencyKey := client.IdempotencyKey(profileName, "webhooks.create", keyArgs)
-	wh, err := c.CreateWebhook(context.Background(), in, idempotencyKey)
+	replay := &cmdutil.Replay{Again: fmt.Sprintf("haij webhooks create --url %s --events %s --label <another-label> --secret -",
+		cmdutil.ShellQuote(in.EndpointURL), cmdutil.ShellQuote(strings.Join(in.Events, ",")))}
+	wh, err := c.CreateWebhook(client.WithResponseInfo(context.Background(), &replay.Info), in, idempotencyKey)
 	if err != nil {
 		return emitWebhookError(err, stdout, stderr, jsonMode)
 	}
+	replay.Check = fmt.Sprintf("haij webhooks get %s", wh.ID)
 
 	if jsonMode {
 		// data is the webhook record; a generated secret rides along on it
@@ -270,10 +277,12 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 		env := envelope.Success(data, summary, []envelope.Breadcrumb{
 			{Action: "send a test delivery", Cmd: fmt.Sprintf("haij webhooks test %s", wh.ID)},
 		})
+		replay.Mark(&env)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
 	}
+	replay.Note(stderr)
 	fmt.Fprintf(stdout, "Created webhook %s — %s [%s]\n", wh.ID, webhookURL(wh), strings.Join(wh.Events, ","))
 	if generated {
 		fmt.Fprintf(stdout, "signing secret: %s\n(save this NOW: haij never shows it again; verify deliveries with it)\n", in.Secret)
@@ -484,10 +493,12 @@ func runRetry(c *client.Client, profileName string, args []string, stdout, stder
 		env := envelope.Failure("missing_arguments", "haij webhooks retry requires <delivery_id> and --webhook-id <webhook_id>", nil)
 		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
 	}
-	// One retry per delivery: a repeated call within 24h replays the first
-	// answer instead of queueing the delivery again.
-	key := client.IdempotencyKey(profileName, "webhooks.retry", []string{webhookID, deliveryID})
-	d, err := c.RetryWebhookDelivery(context.Background(), webhookID, deliveryID, key)
+	// No Idempotency-Key (#47): a key made from the delivery id replayed
+	// the first retry's answer for 24 hours, so retrying a delivery that
+	// had failed again reported "queued" and queued nothing. haij retries
+	// only a failed delivery (422 invalid_state otherwise), so a repeated
+	// call cannot queue it twice.
+	d, err := c.RetryWebhookDelivery(context.Background(), webhookID, deliveryID, "")
 	if err != nil {
 		return emitWebhookError(err, stdout, stderr, jsonMode)
 	}

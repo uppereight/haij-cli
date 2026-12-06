@@ -380,15 +380,27 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 		return emit(env, stdout, stderr, jsonMode, 2)
 	}
 
-	// Auto-generate Idempotency-Key unless explicitly disabled (#22).
+	// Auto-generate Idempotency-Key unless explicitly disabled (#22): a
+	// rerun within 24 hours returns the first form instead of a second
+	// one. That answer is a replay, flagged as one (#47): the form it
+	// names may since have been archived or deleted.
 	if idempotencyKey == "" && !noIdempotency {
 		idempotencyKey = client.IdempotencyKey(profileName, "forms.create", rawArgs)
 	}
 
-	form, err := c.CreateForm(context.Background(), in, idempotencyKey)
+	again := "haij forms create --title " + cmdutil.ShellQuote(in.Title)
+	if in.Description != "" {
+		again += " --description " + cmdutil.ShellQuote(in.Description)
+	}
+	if in.DisplayMode != "" {
+		again += " --display-mode " + cmdutil.ShellQuote(in.DisplayMode)
+	}
+	replay := &cmdutil.Replay{Again: again + " --no-idempotency"}
+	form, err := c.CreateForm(client.WithResponseInfo(context.Background(), &replay.Info), in, idempotencyKey)
 	if err != nil {
 		return emitClientError(err, stdout, stderr, jsonMode)
 	}
+	replay.Check = fmt.Sprintf("haij forms get %s", form.ID)
 
 	if jsonMode {
 		env := envelope.Success(
@@ -400,10 +412,12 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 				{Action: "list entries", Cmd: fmt.Sprintf("haij entries list --form-id %s", form.ID)},
 			},
 		)
+		replay.Mark(&env)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
 	}
+	replay.Note(stderr)
 	fmt.Fprintf(stdout, "Created form %s — \"%s\" (status=%s)\n", form.ID, form.Title, form.Status)
 	fmt.Fprintf(stdout, "Next: haij forms publish %s\n", form.ID)
 	return 0
@@ -411,7 +425,7 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 
 // runPublish flips a draft form to published.
 func runPublish(c *client.Client, profileName string, args []string, stdout, stderr io.Writer, jsonMode bool) int {
-	id, idempotencyKey, noIdempotency := parseTransitionArgs(args)
+	id, idempotencyKey := parseTransitionArgs(args)
 	if id == "" {
 		env := envelope.Failure(
 			"missing_form_id",
@@ -420,11 +434,15 @@ func runPublish(c *client.Client, profileName string, args []string, stdout, std
 		)
 		return emit(env, stdout, stderr, jsonMode, 2)
 	}
-	if idempotencyKey == "" && !noIdempotency {
-		idempotencyKey = client.IdempotencyKey(profileName, "forms.publish", []string{id})
+	// No derived Idempotency-Key (#47): a key made from the form id alone
+	// replayed an earlier publish for 24 hours, so after a state change in
+	// between the command reported success and did nothing. Only an
+	// explicit --idempotency-key is sent.
+	replay := &cmdutil.Replay{
+		Check: fmt.Sprintf("haij forms get %s", id),
+		Again: fmt.Sprintf("haij forms publish %s", id),
 	}
-
-	form, err := c.PublishForm(context.Background(), id, idempotencyKey)
+	form, err := c.PublishForm(client.WithResponseInfo(context.Background(), &replay.Info), id, idempotencyKey)
 	if err != nil {
 		return emitClientError(err, stdout, stderr, jsonMode)
 	}
@@ -443,10 +461,12 @@ func runPublish(c *client.Client, profileName string, args []string, stdout, std
 				{Action: "archive when done", Cmd: fmt.Sprintf("haij forms archive %s", form.ID)},
 			},
 		)
+		replay.Mark(&env)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
 	}
+	replay.Note(stderr)
 	fmt.Fprintf(stdout, "Published form %s (status=%s, published_at=%s)\n", form.ID, form.Status, form.PublishedAt)
 	if form.WidgetURL != nil {
 		fmt.Fprintf(stdout, "link: %s\n", *form.WidgetURL)
@@ -456,7 +476,7 @@ func runPublish(c *client.Client, profileName string, args []string, stdout, std
 
 // runArchive moves a form to archived state.
 func runArchive(c *client.Client, profileName string, args []string, stdout, stderr io.Writer, jsonMode bool) int {
-	id, idempotencyKey, noIdempotency := parseTransitionArgs(args)
+	id, idempotencyKey := parseTransitionArgs(args)
 	if id == "" {
 		env := envelope.Failure(
 			"missing_form_id",
@@ -465,11 +485,15 @@ func runArchive(c *client.Client, profileName string, args []string, stdout, std
 		)
 		return emit(env, stdout, stderr, jsonMode, 2)
 	}
-	if idempotencyKey == "" && !noIdempotency {
-		idempotencyKey = client.IdempotencyKey(profileName, "forms.archive", []string{id})
+	// No derived Idempotency-Key (#47): a key made from the form id alone
+	// replayed an earlier archive for 24 hours, so after a state change in
+	// between the command reported success and did nothing. Only an
+	// explicit --idempotency-key is sent.
+	replay := &cmdutil.Replay{
+		Check: fmt.Sprintf("haij forms get %s", id),
+		Again: fmt.Sprintf("haij forms archive %s", id),
 	}
-
-	form, err := c.ArchiveForm(context.Background(), id, idempotencyKey)
+	form, err := c.ArchiveForm(client.WithResponseInfo(context.Background(), &replay.Info), id, idempotencyKey)
 	if err != nil {
 		return emitClientError(err, stdout, stderr, jsonMode)
 	}
@@ -484,10 +508,12 @@ func runArchive(c *client.Client, profileName string, args []string, stdout, std
 				{Action: "restore", Cmd: fmt.Sprintf("haij forms restore %s", form.ID)},
 			},
 		)
+		replay.Mark(&env)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
 	}
+	replay.Note(stderr)
 	fmt.Fprintf(stdout, "Archived form %s (status=%s)\n", form.ID, form.Status)
 	return 0
 }
@@ -495,7 +521,7 @@ func runArchive(c *client.Client, profileName string, args []string, stdout, std
 // runRestore implements `haij forms restore <id>`: DELETE on the
 // archival resource moves an archived form back to draft.
 func runRestore(c *client.Client, profileName string, args []string, stdout, stderr io.Writer, jsonMode bool) int {
-	id, idempotencyKey, noIdempotency := parseTransitionArgs(args)
+	id, idempotencyKey := parseTransitionArgs(args)
 	if id == "" {
 		env := envelope.Failure(
 			"missing_form_id",
@@ -504,11 +530,15 @@ func runRestore(c *client.Client, profileName string, args []string, stdout, std
 		)
 		return emit(env, stdout, stderr, jsonMode, 2)
 	}
-	if idempotencyKey == "" && !noIdempotency {
-		idempotencyKey = client.IdempotencyKey(profileName, "forms.restore", []string{id})
+	// No derived Idempotency-Key (#47): a key made from the form id alone
+	// replayed an earlier restore for 24 hours, so after a state change in
+	// between the command reported success and did nothing. Only an
+	// explicit --idempotency-key is sent.
+	replay := &cmdutil.Replay{
+		Check: fmt.Sprintf("haij forms get %s", id),
+		Again: fmt.Sprintf("haij forms restore %s", id),
 	}
-
-	form, err := c.RestoreForm(context.Background(), id, idempotencyKey)
+	form, err := c.RestoreForm(client.WithResponseInfo(context.Background(), &replay.Info), id, idempotencyKey)
 	if err != nil {
 		return emitClientError(err, stdout, stderr, jsonMode)
 	}
@@ -522,17 +552,20 @@ func runRestore(c *client.Client, profileName string, args []string, stdout, std
 				{Action: "publish", Cmd: fmt.Sprintf("haij forms publish %s", form.ID)},
 			},
 		)
+		replay.Mark(&env)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
 	}
+	replay.Note(stderr)
 	fmt.Fprintf(stdout, "Restored form %s (status=%s)\n", form.ID, form.Status)
 	return 0
 }
 
-// parseTransitionArgs extracts <id>, --idempotency-key, --no-idempotency from
-// publish / archive / etc. argument lists.
-func parseTransitionArgs(args []string) (id, idempotencyKey string, noIdempotency bool) {
+// parseTransitionArgs extracts <id> and --idempotency-key from publish /
+// archive / restore argument lists. --no-idempotency is still accepted
+// and changes nothing: these commands derive no key since #47.
+func parseTransitionArgs(args []string) (id, idempotencyKey string) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -542,7 +575,6 @@ func parseTransitionArgs(args []string) (id, idempotencyKey string, noIdempotenc
 		case strings.HasPrefix(a, "--idempotency-key="):
 			idempotencyKey = strings.TrimPrefix(a, "--idempotency-key=")
 		case a == "--no-idempotency":
-			noIdempotency = true
 		case a == "--id" && i+1 < len(args):
 			id = args[i+1]
 			i++
@@ -552,7 +584,7 @@ func parseTransitionArgs(args []string) (id, idempotencyKey string, noIdempotenc
 			id = a
 		}
 	}
-	return id, idempotencyKey, noIdempotency
+	return id, idempotencyKey
 }
 
 // runUpdate patches a form's title, description or display mode. Status
@@ -803,6 +835,9 @@ Subcommands:
 Common flags:
   --profile <name>      Override the active profile
   --json                Emit basecamp-style JSON envelope
-  --idempotency-key K   Override the auto-generated Idempotency-Key
-  --no-idempotency      Skip the auto-generated Idempotency-Key
+  --idempotency-key K   Send this Idempotency-Key: a rerun with the same key
+                        within 24 hours returns the first answer, marked
+                        as a replay
+  --no-idempotency      create: skip the Idempotency-Key derived from its
+                        flags. publish, archive and restore derive none.
 `

@@ -195,8 +195,9 @@ func TestContactsConsentGrant(t *testing.T) {
 	if c["purpose"] != "email_marketing" || c["acknowledged"] != true || c["statement"] != "Yes, send me the newsletter" || c["obtained_at"] != "2026-09-30T10:00:00Z" {
 		t.Errorf("body = %v", req.Body)
 	}
-	if req.IdempotencyKey == "" {
-		t.Error("grant sent no Idempotency-Key")
+	// No key (#47): a derived one replayed a grant after a withdrawal.
+	if req.IdempotencyKey != "" {
+		t.Errorf("grant sent Idempotency-Key %q", req.IdempotencyKey)
 	}
 	for _, want := range []string{"granted", "basis:       Signed up at the Malmö fair", "statement:   Yes, send me the newsletter", "attestation"} {
 		if !strings.Contains(out, want) {

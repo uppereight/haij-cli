@@ -518,7 +518,7 @@ haij doctor --json
   `--idempotency-key`, another `--external-id` (`entries create`) or
   another `--label` (`webhooks create`) makes a new request.
 - State changes derive no key, so every run reaches haij: `forms
-  publish`, `archive` and `restore`, `workflows update` and `publish`,
+  publish`, `unpublish`, `archive` and `restore`, `workflows update` and `publish`,
   `webhooks retry`, `contacts consent grant`. Before 0.13.2 they did, and
   a repeat within 24h after the state changed in between reported success
   and did nothing. `--no-idempotency` is still accepted there and changes

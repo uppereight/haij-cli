@@ -1,7 +1,9 @@
 // Package envcmd implements the `haij env ...` subcommand family.
 //
 // Today the only subcommand is `env pull` (spec 30 test #17): a
-// sanitized dump of the tenant's developer configuration to stdout.
+// sanitized dump of the tenant's developer configuration to stdout,
+// with the sending domain, Reviews and email-layout state since
+// haij#2558.
 // The contract is regression-tested both server-side (the controller
 // in app/app/controllers/api/v1/env_controller.rb) and client-side
 // (this package) — credentials, OAuth secrets, and HMAC signing
@@ -232,7 +234,44 @@ func renderTextDump(out io.Writer, env *client.Env) {
 		}
 		_ = tw.Flush()
 	}
+	fmt.Fprintln(out)
+
+	// haij#2558: the sending domain, Reviews and the email layout. A
+	// server from before it sends none of them.
+	fmt.Fprintln(out, "Sending domain:")
+	if d := env.SendingDomain; d == nil {
+		fmt.Fprintln(out, "  (not reported)")
+	} else {
+		fmt.Fprintf(out, "  domain:    %s\n", orDash(d.Domain, "(none)"))
+		fmt.Fprintf(out, "  status:    %s\n", safe(d.Status))
+		if d.Blocker != nil && *d.Blocker != "" {
+			fmt.Fprintf(out, "  blocker:   %s\n", safe(*d.Blocker))
+		}
+		fmt.Fprintf(out, "  campaigns: %s\n", safe(d.Campaigns))
+	}
+	fmt.Fprintln(out)
+
+	fmt.Fprintln(out, "Reviews:")
+	if r := env.Reviews; r == nil {
+		fmt.Fprintln(out, "  (off: the Reviews app is not installed and enabled)")
+	} else {
+		fmt.Fprintf(out, "  review_url: %s\n", orDash(r.ReviewURL, "(none: no location enabled)"))
+		fmt.Fprintf(out, "  badge:      enabled=%t corner=%s placement=%s dismissible=%t\n",
+			r.Badge.Enabled, safe(r.Badge.Corner), safe(r.Badge.Placement), r.Badge.Dismissible)
+	}
+	fmt.Fprintln(out)
+
+	fmt.Fprintf(out, "email_layout_exists: %t\n", env.EmailLayoutExists)
 }
+
+func orDash(p *string, none string) string {
+	if p == nil || *p == "" {
+		return none
+	}
+	return safe(*p)
+}
+
+func safe(s string) string { return cmdutil.TerminalSafe(s) }
 
 func emit(env envelope.Envelope, stdout, stderr io.Writer, jsonMode bool, exit int) int {
 	if jsonMode {
@@ -273,7 +312,9 @@ func emitClientError(err error, stdout, stderr io.Writer, jsonMode bool) int {
 const helpText = `haij env — pull tenant config
 
 Subcommands:
-  pull    Print sanitized config to stdout (api keys, webhooks, plugins, plan)
+  pull    Print sanitized config to stdout (plan, api keys, webhooks, plugins, the
+          sending domain and whether campaigns can be sent, Reviews, and whether
+          the company email layout exists)
 
 Common flags:
   --profile <name>   Override the active profile

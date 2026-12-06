@@ -72,3 +72,11 @@ func TestTerminalSafe(t *testing.T) {
 		}
 	}
 }
+
+func TestTerminalSafeText(t *testing.T) {
+	in := "Hi Ada\x1b[2J\r\n\tline two‮evil\x07"
+	got := TerminalSafeText(in)
+	if got != "Hi Ada?[2J\n\tline two?evil?" {
+		t.Errorf("TerminalSafeText(%q) = %q", in, got)
+	}
+}

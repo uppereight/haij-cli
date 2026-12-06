@@ -5,7 +5,7 @@
 //
 //	haij templates list    [--status S] [--category C] [--limit N] [--cursor X] [--json]
 //	haij templates get <id>                                [--json]
-//	haij templates preview <id> [--locale L] [--text]      [--json]
+//	haij templates preview <id> [--locale L] [--contact C] [--text] [--json]
 //	haij templates create --name <n> --brief <b> [--category C] [--locale L]
 //	                      [--idempotency-key K] [--wait] [--timeout D] [--json]
 //
@@ -16,6 +16,7 @@ package templatescmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -151,9 +152,9 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 		return 0
 	}
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tNAME\tSTATUS\tCATEGORY\tSENDABLE")
+	fmt.Fprintln(tw, "ID\tNAME\tSTATUS\tCATEGORY\tSENDABLE\tCOMPANY_LAYOUT")
 	for _, t := range page.Data {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%v\n", t.ID, primary(t.Name, t.Locales), t.Status, t.Category, t.SendableByAPI)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%v\t%v\n", t.ID, safe(primary(t.Name, t.Locales)), t.Status, t.Category, t.SendableByAPI, t.UseCompanyLayout)
 	}
 	_ = tw.Flush()
 	return 0
@@ -190,6 +191,7 @@ func runGet(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode 
 func runPreview(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
 	id := ""
 	locale := ""
+	contactID := ""
 	text := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -199,6 +201,11 @@ func runPreview(c *client.Client, args []string, stdout, stderr io.Writer, jsonM
 			i++
 		case strings.HasPrefix(a, "--locale="):
 			locale = strings.TrimPrefix(a, "--locale=")
+		case a == "--contact" && i+1 < len(args):
+			contactID = args[i+1]
+			i++
+		case strings.HasPrefix(a, "--contact="):
+			contactID = strings.TrimPrefix(a, "--contact=")
 		case a == "--text":
 			text = true
 		case a == "--id" && i+1 < len(args):
@@ -214,14 +221,27 @@ func runPreview(c *client.Client, args []string, stdout, stderr io.Writer, jsonM
 		env := envelope.Failure("missing_template_id", "haij templates preview requires <template_id>", nil)
 		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
 	}
-	p, err := c.PreviewEmailTemplate(context.Background(), id, locale)
+	p, err := c.PreviewEmailTemplate(context.Background(), id, locale, contactID)
 	if err != nil {
 		return emitError(err, stdout, stderr, jsonMode)
 	}
+	summary := fmt.Sprintf("Preview of template %s (%s)", id, p.Locale)
+	if contactID != "" {
+		summary = fmt.Sprintf("Preview of template %s (%s) for contact %s", id, p.Locale, contactID)
+	}
+	// For a contact the server renders a locale the template has no copy
+	// for in the template's own language, as a send does.
+	fallback := ""
+	if locale != "" && p.Locale != "" && p.Locale != locale {
+		fallback = fmt.Sprintf("the template has no %s copy; rendered in %s instead", locale, p.Locale)
+	}
 	if jsonMode {
+		if fallback != "" {
+			summary += "; " + fallback
+		}
 		env := envelope.Success(
 			p,
-			fmt.Sprintf("Preview of template %s (%s)", id, p.Locale),
+			summary,
 			[]envelope.Breadcrumb{
 				{Action: "fetch template", Cmd: fmt.Sprintf("haij templates get %s", id)},
 			},
@@ -230,10 +250,16 @@ func runPreview(c *client.Client, args []string, stdout, stderr io.Writer, jsonM
 		fmt.Fprintln(stdout, string(b))
 		return 0
 	}
+	if fallback != "" {
+		fmt.Fprintf(stderr, "note: %s\n", safe(fallback))
+	}
+	// With --contact the body carries the contact's name and email, which
+	// anyone can type into a public form: HTML escaping leaves an ESC as it
+	// is, so the terminal gets the text through TerminalSafeText.
 	if text {
-		fmt.Fprintln(stdout, p.Text)
+		fmt.Fprintln(stdout, cmdutil.TerminalSafeText(p.Text))
 	} else {
-		fmt.Fprintln(stdout, p.HTML)
+		fmt.Fprintln(stdout, cmdutil.TerminalSafeText(p.HTML))
 	}
 	return 0
 }
@@ -408,6 +434,11 @@ func emitError(err error, stdout, stderr io.Writer, jsonMode bool) int {
 		retry = fmt.Sprintf(" Retry after %ss.", apiErr.RetryAfter)
 	}
 	hint := ""
+	switch {
+	case apiErr.Status == 403 && strings.Contains(apiErr.Message, "contacts scope"):
+		// preview --contact reads the contact's name and email.
+		hint = " Use a key with the contacts scope to preview for a contact: create one in haij under Settings → API keys."
+	}
 	switch apiErr.Code {
 	case "payment_required":
 		hint = " The company is out of AI credits; top them up in haij."
@@ -441,12 +472,30 @@ func renderTemplate(out io.Writer, t *client.EmailTemplate) {
 	fmt.Fprintf(out, "category:        %s\n", t.Category)
 	fmt.Fprintf(out, "locales:         %s\n", strings.Join(t.Locales, ", "))
 	fmt.Fprintf(out, "sendable_by_api: %v\n", t.SendableByAPI)
+	fmt.Fprintf(out, "company_layout:  %v\n", t.UseCompanyLayout)
+	fmt.Fprintf(out, "design:          %s\n", designLine(t.Design))
 	fmt.Fprintf(out, "generation:      %s\n", generationStatus(t))
 	fmt.Fprintf(out, "blocks:          %d\n", len(t.Blocks))
 	if t.Starter {
 		fmt.Fprintln(out, "starter:         true (duplicate it in haij to use it)")
 	}
 }
+
+// designLine renders a template's own design on one line: "follows the
+// brand" when nothing is set, else its keys and values as compact JSON.
+// An admin types these values, so the line goes through TerminalSafe.
+func designLine(d map[string]any) string {
+	if len(d) == 0 {
+		return "(none set; follows the workspace brand)"
+	}
+	b, err := json.Marshal(d)
+	if err != nil {
+		return "-"
+	}
+	return safe(string(b))
+}
+
+func safe(s string) string { return cmdutil.TerminalSafe(s) }
 
 func generationStatus(t *client.EmailTemplate) string {
 	if t.Generation == nil || t.Generation.Status == "" {
@@ -510,9 +559,12 @@ const helpText = `haij templates — email templates
 
 Subcommands:
   list      List templates (--status draft|published|archived, --category marketing|transactional|notification)
-  get       Fetch a template; shows sendable_by_api and the AI generation status, and
-            warns about placeholder "#" links and form blocks with no form
-  preview   Render one locale (--locale, default the template's own); --text for plain text
+  get       Fetch a template; shows sendable_by_api, use_company_layout, its own design and
+            the AI generation status, and warns about placeholder "#" links and form blocks
+            with no form
+  preview   Render one locale (--locale, default the template's own); --text for plain text;
+            --contact <id> renders the contact.* and company.* tags for that contact, as a
+            campaign would (needs the contacts scope)
   create    Create a draft from a brief and queue its AI generation (--wait to poll until done)
 
 The API never publishes or sends a template: a person publishes it in haij.

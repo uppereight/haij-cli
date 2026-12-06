@@ -300,3 +300,37 @@ func TestTemplateToolsWarnings(t *testing.T) {
 		t.Errorf("pending create has warnings: %v", got)
 	}
 }
+
+// TestContactFilterAndCountTools pins haij#2558 in the MCP tools: tag and
+// consent reach haij_list_contacts, haij_count_contacts reads the count,
+// and haij_preview_template passes contact_id.
+func TestContactFilterAndCountTools(t *testing.T) {
+	h, seen := handlerAgainst(t, 200, `{"data":[],"has_more":true,"next_cursor":"c9"}`)
+	if _, err := h(context.Background(), "haij_list_contacts", map[string]any{"tag": "vip", "consent": "granted"}); err != nil {
+		t.Fatal(err)
+	}
+	if req := seen()[0]; req.Path != "/api/v1/contacts" || !strings.Contains(req.Query, "tag=vip") || !strings.Contains(req.Query, "consent=granted") {
+		t.Errorf("list request = %s?%s", req.Path, req.Query)
+	}
+
+	h, seen = handlerAgainst(t, 200, `{"data":{"count":7}}`)
+	res, err := h(context.Background(), "haij_count_contacts", map[string]any{"tag": "vip"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req := seen()[0]; req.Method != "GET" || req.Path != "/api/v1/contacts/count" || req.Query != "tag=vip" {
+		t.Errorf("count request = %s %s?%s", req.Method, req.Path, req.Query)
+	}
+	b, _ := json.Marshal(res)
+	if !strings.Contains(string(b), `"count":7`) {
+		t.Errorf("count result = %s", b)
+	}
+
+	h, seen = handlerAgainst(t, 200, `{"data":{"locale":"en","html":"<p>Hi Ada</p>","text":"Hi Ada"}}`)
+	if _, err := h(context.Background(), "haij_preview_template", map[string]any{"template_id": "tpl1", "contact_id": "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	if req := seen()[0]; req.Query != "contact_id=c1" {
+		t.Errorf("preview query = %q", req.Query)
+	}
+}

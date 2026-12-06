@@ -320,3 +320,107 @@ func TestContactsTerminalSafe(t *testing.T) {
 		t.Errorf("--json changed the value: %s", out)
 	}
 }
+
+// TestContactsTagConsentFilters pins haij#2558: --tag and --consent
+// reach the query, a short consent page with has_more points at the next
+// page with the same filters, and an unknown --consent never leaves the
+// machine.
+func TestContactsTagConsentFilters(t *testing.T) {
+	srv, seen := fixture(t, map[string]route{
+		"GET /api/v1/contacts": {200, `{"data":[],"has_more":true,"next_cursor":"` + ctID + `"}`},
+	})
+	configHome(t)
+
+	exit, out, errOut := run(t, srv, "list", "--tag", "VIP", "--consent=granted", "--limit", "50")
+	if exit != 0 {
+		t.Fatalf("list exit=%d stderr=%s", exit, errOut)
+	}
+	if q := seen()[0].Query; !strings.Contains(q, "tag=VIP") || !strings.Contains(q, "consent=granted") || !strings.Contains(q, "limit=50") {
+		t.Errorf("query = %q", q)
+	}
+	// An empty consent page is not the end: the table is empty, stderr says where more is.
+	want := "more: haij contacts list --tag VIP --consent granted --limit 50 --cursor " + ctID
+	if !strings.Contains(errOut, want) {
+		t.Errorf("stderr lacks %q:\n%s", want, errOut)
+	}
+	if strings.Count(strings.TrimSpace(out), "\n") != 0 {
+		t.Errorf("empty page printed rows:\n%s", out)
+	}
+
+	exit, out, _ = run(t, srv, "list", "--consent", "withdrawn", "--tag", "two words", "--json")
+	if exit != 0 {
+		t.Fatalf("list --json exit=%d", exit)
+	}
+	var env struct {
+		Summary     string `json:"summary"`
+		Breadcrumbs []struct {
+			Action, Cmd string
+		} `json:"breadcrumbs"`
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Breadcrumbs[0].Cmd != "haij contacts list --tag 'two words' --consent withdrawn --cursor "+ctID {
+		t.Errorf("next page breadcrumb = %q", env.Breadcrumbs[0].Cmd)
+	}
+	if !strings.Contains(env.Summary, "follow next_cursor") {
+		t.Errorf("summary does not say a consent page can be short: %q", env.Summary)
+	}
+	if env.Breadcrumbs[1].Cmd != "haij contacts count --tag 'two words' --consent withdrawn" {
+		t.Errorf("count breadcrumb = %q", env.Breadcrumbs[1].Cmd)
+	}
+
+	before := len(seen())
+	exit, _, errOut = run(t, srv, "list", "--consent", "unknown")
+	if exit != 2 || !strings.Contains(errOut, "granted, withdrawn, denied") {
+		t.Errorf("--consent unknown: exit=%d stderr=%s", exit, errOut)
+	}
+	if len(seen()) != before {
+		t.Error("an invalid --consent reached the server")
+	}
+}
+
+func TestContactsCount(t *testing.T) {
+	srv, seen := fixture(t, map[string]route{
+		"GET /api/v1/contacts/count": {200, `{"data":{"count":42}}`},
+	})
+	configHome(t)
+
+	exit, out, errOut := run(t, srv, "count", "--tag=vip", "--consent", "granted", "--email", "a@b.se", "--external-id", "x1")
+	if exit != 0 {
+		t.Fatalf("count exit=%d stderr=%s", exit, errOut)
+	}
+	if strings.TrimSpace(out) != "42" {
+		t.Errorf("count text = %q, want 42", out)
+	}
+	q := seen()[0].Query
+	for _, want := range []string{"tag=vip", "consent=granted", "email=a%40b.se", "external_id=x1"} {
+		if !strings.Contains(q, want) {
+			t.Errorf("count query %q lacks %s", q, want)
+		}
+	}
+
+	exit, out, _ = run(t, srv, "count", "--json")
+	if exit != 0 || !strings.Contains(out, `"count":42`) || !strings.Contains(out, "42 contacts match") {
+		t.Errorf("count --json: exit=%d out=%s", exit, out)
+	}
+	if q := seen()[1].Query; q != "" {
+		t.Errorf("unfiltered count sent %q", q)
+	}
+
+	exit, _, errOut = run(t, srv, "count", "--consent=maybe")
+	if exit != 2 || !strings.Contains(errOut, "--consent") {
+		t.Errorf("count --consent maybe: exit=%d stderr=%s", exit, errOut)
+	}
+}
+
+func TestContactsCountScopeError(t *testing.T) {
+	srv, _ := fixture(t, map[string]route{
+		"GET /api/v1/contacts/count": {403, `{"error":{"code":"forbidden","message":"This API key does not have contacts scope."}}`},
+	})
+	configHome(t)
+	exit, _, errOut := run(t, srv, "count")
+	if exit != 3 || !strings.Contains(errOut, "Settings → API keys") {
+		t.Errorf("exit=%d stderr=%s", exit, errOut)
+	}
+}

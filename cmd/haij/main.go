@@ -24,6 +24,7 @@ import (
 
 	"github.com/uppereight/haij-cli/internal/apikeyscmd"
 	"github.com/uppereight/haij-cli/internal/authcmd"
+	"github.com/uppereight/haij-cli/internal/brandcmd"
 	"github.com/uppereight/haij-cli/internal/catalog"
 	"github.com/uppereight/haij-cli/internal/cmdutil"
 	"github.com/uppereight/haij-cli/internal/completioncmd"
@@ -33,6 +34,7 @@ import (
 	"github.com/uppereight/haij-cli/internal/envcmd"
 	"github.com/uppereight/haij-cli/internal/envelope"
 	"github.com/uppereight/haij-cli/internal/formscmd"
+	"github.com/uppereight/haij-cli/internal/layoutcmd"
 	"github.com/uppereight/haij-cli/internal/linkcmd"
 	"github.com/uppereight/haij-cli/internal/listencmd"
 	"github.com/uppereight/haij-cli/internal/mcpcmd"
@@ -176,6 +178,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return webhookscmd.Run(rest[1:], globalProfileFlag, subJSON, stdout, stderr)
 	case "templates":
 		return templatescmd.Run(rest[1:], globalProfileFlag, subJSON, stdout, stderr)
+	case "brand":
+		return brandcmd.Run(rest[1:], globalProfileFlag, subJSON, stdout, stderr)
+	case "layout":
+		return layoutcmd.Run(rest[1:], globalProfileFlag, subJSON, stdout, stderr)
 	case "search":
 		return searchcmd.Run(rest[1:], globalProfileFlag, subJSON, stdout, stderr)
 	case "contacts":
@@ -445,13 +451,15 @@ Usage:
 Top-level commands:
   auth         Sign in, inspect, and revoke profiles
   link         Bind the cwd to a profile (.haij/project.json)
-  env          Pull sanitized tenant config
+  env          Pull sanitized tenant config and setup state
   forms        Manage forms (list/get/create/update/publish/archive/restore/fields)
   entries      List, fetch, and submit entries
   workflows    Manage and run workflows
   webhooks     Manage outbound webhooks (list/get/create/update/destroy/test/deliveries/retry)
   templates    Email templates (list/get/preview/create)
-  contacts     Find, upsert and update contacts; grant or withdraw email consent
+  layout       The company email layout (get)
+  brand        The workspace brand (get)
+  contacts     List, count, upsert and update contacts; grant or withdraw email consent
   search       Search forms, entries and workflows
   apikeys      Manage API keys
   listen       Tail events and forward to a local URL

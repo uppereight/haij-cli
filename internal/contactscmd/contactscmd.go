@@ -5,7 +5,9 @@
 //
 // Commands wired (#39):
 //
-//	haij contacts list     [--email E] [--external-id X] [--limit N] [--cursor C] [--json]
+//	haij contacts list     [--email E] [--external-id X] [--tag T] [--consent S]
+//	                       [--limit N] [--cursor C] [--json]
+//	haij contacts count    [--email E] [--external-id X] [--tag T] [--consent S] [--json]
 //	haij contacts get <id>                                            [--json]
 //	haij contacts upsert   [--email E] [--external-id X] [--phone P]
 //	                       [--name N] [--locale L] [--traits '<json>'] [--json]
@@ -59,6 +61,8 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 	switch args[0] {
 	case "list":
 		run = func(res cmdutil.Resolved) int { return runList(res.Client, rest, stdout, stderr, jsonMode) }
+	case "count":
+		run = func(res cmdutil.Resolved) int { return runCount(res.Client, rest, stdout, stderr, jsonMode) }
 	case "get":
 		run = func(res cmdutil.Resolved) int { return runGet(res.Client, rest, stdout, stderr, jsonMode) }
 	case "upsert":
@@ -105,9 +109,85 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 	return run(res)
 }
 
+// parseFilter reads one contact filter flag at args[i]: the filters
+// contacts list and contacts count share. It returns how many arguments
+// it used (0 when args[i] is not a filter flag).
+func parseFilter(f *client.ContactFilter, args []string, i int) int {
+	a := args[i]
+	hasValue := i+1 < len(args)
+	switch {
+	case a == "--email" && hasValue:
+		f.Email = args[i+1]
+	case a == "--external-id" && hasValue:
+		f.ExternalID = args[i+1]
+	case a == "--tag" && hasValue:
+		f.Tag = args[i+1]
+	case a == "--consent" && hasValue:
+		f.Consent = args[i+1]
+	case strings.HasPrefix(a, "--email="):
+		f.Email = strings.TrimPrefix(a, "--email=")
+		return 1
+	case strings.HasPrefix(a, "--external-id="):
+		f.ExternalID = strings.TrimPrefix(a, "--external-id=")
+		return 1
+	case strings.HasPrefix(a, "--tag="):
+		f.Tag = strings.TrimPrefix(a, "--tag=")
+		return 1
+	case strings.HasPrefix(a, "--consent="):
+		f.Consent = strings.TrimPrefix(a, "--consent=")
+		return 1
+	default:
+		return 0
+	}
+	return 2
+}
+
+// checkConsent refuses a --consent the API would answer 422 for, before
+// the request.
+func checkConsent(f client.ContactFilter, stdout, stderr io.Writer, jsonMode bool) (int, bool) {
+	if f.Consent == "" {
+		return 0, true
+	}
+	for _, v := range client.ContactConsentStates {
+		if f.Consent == v {
+			return 0, true
+		}
+	}
+	env := envelope.Failure("validation_failed",
+		fmt.Sprintf("--consent=%q is not one of %s (a contact with no decision on file reads unknown, which is not a filter)",
+			f.Consent, strings.Join(client.ContactConsentStates, ", ")),
+		map[string]any{"consent": client.ContactConsentStates})
+	return cmdutil.Emit(env, stdout, stderr, jsonMode, 2), false
+}
+
+// filterArgs renders the filter back as flags, for a breadcrumb that
+// repeats the same query: the cursor is a position, and the next page
+// needs the same filter.
+func filterArgs(f client.ContactFilter) string {
+	var parts []string
+	for _, kv := range [][2]string{
+		{"--email", f.Email},
+		{"--external-id", f.ExternalID},
+		{"--tag", f.Tag},
+		{"--consent", f.Consent},
+	} {
+		if kv[1] != "" {
+			parts = append(parts, kv[0]+" "+cmdutil.ShellQuote(kv[1]))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " " + strings.Join(parts, " ")
+}
+
 func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
 	opts := client.ListContactsOptions{}
 	for i := 0; i < len(args); i++ {
+		if n := parseFilter(&opts.ContactFilter, args, i); n > 0 {
+			i += n - 1
+			continue
+		}
 		a := args[i]
 		switch {
 		case a == "--limit" && i+1 < len(args):
@@ -124,17 +204,10 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 			i++
 		case strings.HasPrefix(a, "--cursor="):
 			opts.Cursor = strings.TrimPrefix(a, "--cursor=")
-		case a == "--email" && i+1 < len(args):
-			opts.Email = args[i+1]
-			i++
-		case strings.HasPrefix(a, "--email="):
-			opts.Email = strings.TrimPrefix(a, "--email=")
-		case a == "--external-id" && i+1 < len(args):
-			opts.ExternalID = args[i+1]
-			i++
-		case strings.HasPrefix(a, "--external-id="):
-			opts.ExternalID = strings.TrimPrefix(a, "--external-id=")
 		}
+	}
+	if exit, ok := checkConsent(opts.ContactFilter, stdout, stderr, jsonMode); !ok {
+		return exit
 	}
 
 	page, err := c.ListContacts(context.Background(), opts)
@@ -148,14 +221,21 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 			"next_cursor": page.NextCursor,
 		}
 		crumbs := []envelope.Breadcrumb{}
+		summary := fmt.Sprintf("Listed %d contact%s", len(page.Data), pluralS(len(page.Data)))
 		if page.HasMore {
 			crumbs = append(crumbs, envelope.Breadcrumb{
 				Action: "next page",
-				Cmd:    fmt.Sprintf("haij contacts list --cursor %s", page.NextCursor),
+				Cmd:    nextPageCmd(opts, page.NextCursor),
 			})
+			if opts.Consent != "" {
+				summary += "; a consent-filtered page reads at most 2,000 contacts, so follow next_cursor until has_more is false"
+			}
 		}
-		crumbs = append(crumbs, envelope.Breadcrumb{Action: "find or create a contact", Cmd: "haij contacts upsert --email <email>"})
-		env := envelope.Success(data, fmt.Sprintf("Listed %d contact%s", len(page.Data), pluralS(len(page.Data))), crumbs)
+		crumbs = append(crumbs,
+			envelope.Breadcrumb{Action: "count matches", Cmd: "haij contacts count" + filterArgs(opts.ContactFilter)},
+			envelope.Breadcrumb{Action: "find or create a contact", Cmd: "haij contacts upsert --email <email>"},
+		)
+		env := envelope.Success(data, summary, crumbs)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
@@ -166,6 +246,44 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", safe(ct.ID), str(ct.Email), str(ct.DisplayName), safe(ct.Consent.EmailMarketing))
 	}
 	_ = tw.Flush()
+	if page.HasMore {
+		// A consent-filtered page can be short, or empty, with more to come.
+		fmt.Fprintf(stderr, "more: %s\n", nextPageCmd(opts, page.NextCursor))
+	}
+	return 0
+}
+
+func nextPageCmd(opts client.ListContactsOptions, cursor string) string {
+	limit := ""
+	if opts.Limit > 0 {
+		limit = fmt.Sprintf(" --limit %d", opts.Limit)
+	}
+	return fmt.Sprintf("haij contacts list%s%s --cursor %s", filterArgs(opts.ContactFilter), limit, cmdutil.ShellQuote(cursor))
+}
+
+func runCount(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	f := client.ContactFilter{}
+	for i := 0; i < len(args); i++ {
+		if n := parseFilter(&f, args, i); n > 0 {
+			i += n - 1
+		}
+	}
+	if exit, ok := checkConsent(f, stdout, stderr, jsonMode); !ok {
+		return exit
+	}
+	n, err := c.CountContacts(context.Background(), f)
+	if err != nil {
+		return emitError(err, stdout, stderr, jsonMode)
+	}
+	if jsonMode {
+		env := envelope.Success(map[string]int{"count": n},
+			fmt.Sprintf("%d contact%s match", n, pluralS(n)),
+			[]envelope.Breadcrumb{{Action: "list them", Cmd: "haij contacts list" + filterArgs(f)}})
+		b, _ := envelope.Render(env)
+		fmt.Fprintln(stdout, string(b))
+		return 0
+	}
+	fmt.Fprintln(stdout, n)
 	return 0
 }
 
@@ -487,7 +605,10 @@ func pluralS(n int) string {
 const helpText = `haij contacts — contacts and email_marketing consent (needs the contacts scope)
 
 Subcommands:
-  list               List contacts; --email / --external-id match one exactly
+  list               List contacts; --email / --external-id match one exactly, --tag a tag's
+                     name in any case, --consent granted|withdrawn|denied (a consent-filtered
+                     page can be short with more to come: follow the cursor)
+  count              Count the contacts the same filters match (every contact without one)
   get                Fetch a contact with its identifiers and consent state
   upsert             Find or create a contact by --email, --external-id or --phone
   update             Change a contact's --name, --phone or --locale ("" clears)

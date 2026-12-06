@@ -46,7 +46,8 @@ func handlePreviewTemplate(ctx context.Context, c *client.Client, args map[strin
 		return nil, requiredArg("template_id")
 	}
 	locale, _ := args["locale"].(string)
-	p, err := c.PreviewEmailTemplate(ctx, id, locale)
+	contactID, _ := args["contact_id"].(string)
+	p, err := c.PreviewEmailTemplate(ctx, id, locale, contactID)
 	if err != nil {
 		return nil, wrapAPIError(err)
 	}
@@ -83,9 +84,7 @@ func handleCreateTemplate(ctx context.Context, c *client.Client, args map[string
 }
 
 func handleListContacts(ctx context.Context, c *client.Client, args map[string]any) (any, error) {
-	opts := client.ListContactsOptions{}
-	opts.Email, _ = args["email"].(string)
-	opts.ExternalID, _ = args["external_id"].(string)
+	opts := client.ListContactsOptions{ContactFilter: contactFilter(args)}
 	opts.Cursor, _ = args["cursor"].(string)
 	if v, ok := args["limit"].(float64); ok {
 		opts.Limit = int(v)
@@ -95,6 +94,26 @@ func handleListContacts(ctx context.Context, c *client.Client, args map[string]a
 		return nil, wrapAPIError(err)
 	}
 	return successResult(page), nil
+}
+
+// handleCountContacts mirrors `haij contacts count`.
+func handleCountContacts(ctx context.Context, c *client.Client, args map[string]any) (any, error) {
+	n, err := c.CountContacts(ctx, contactFilter(args))
+	if err != nil {
+		return nil, wrapAPIError(err)
+	}
+	return successResult(map[string]int{"count": n}), nil
+}
+
+// contactFilter reads the filters haij_list_contacts and
+// haij_count_contacts share. The server validates consent (422).
+func contactFilter(args map[string]any) client.ContactFilter {
+	f := client.ContactFilter{}
+	f.Email, _ = args["email"].(string)
+	f.ExternalID, _ = args["external_id"].(string)
+	f.Tag, _ = args["tag"].(string)
+	f.Consent, _ = args["consent"].(string)
+	return f
 }
 
 func handleGetContact(ctx context.Context, c *client.Client, args map[string]any) (any, error) {

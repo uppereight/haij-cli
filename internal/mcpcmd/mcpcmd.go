@@ -204,6 +204,8 @@ func newToolCallHandler(c *client.Client) mcpserve.ToolCallHandler {
 			return handleCreateTemplate(ctx, c, args)
 		case "haij_list_contacts":
 			return handleListContacts(ctx, c, args)
+		case "haij_count_contacts":
+			return handleCountContacts(ctx, c, args)
 		case "haij_get_contact":
 			return handleGetContact(ctx, c, args)
 		case "haij_upsert_contact":

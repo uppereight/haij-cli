@@ -908,23 +908,30 @@ func (c *Client) TestWebhook(ctx context.Context, id string) (*WebhookTestResult
 // (haij#1070). Name and subject are per-locale maps ({"en": "..."}),
 // never strings. The list answers the summary; get and create add
 // Generation and Blocks. Only a template with SendableByAPI may be
-// used by a later send request.
+// used by a later send request. UseCompanyLayout is the effective
+// value (the template's kind decides when it never set one) and Design is
+// the template's own style config; a blank design value follows the
+// workspace brand. Both only matter for the sent email once the workspace
+// has a company layout (GetEmailLayout, Env.EmailLayoutExists).
 type EmailTemplate struct {
-	ID             string                   `json:"id"`
-	Name           map[string]string        `json:"name"`
-	Subject        map[string]string        `json:"subject"`
-	Description    string                   `json:"description"`
-	Status         string                   `json:"status"`
-	Category       string                   `json:"category"`
-	Starter        bool                     `json:"starter"`
-	OwnerPluginKey string                   `json:"owner_plugin_key"`
-	FormID         string                   `json:"form_id"`
-	Locales        []string                 `json:"locales"`
-	SendableByAPI  bool                     `json:"sendable_by_api"`
-	CreatedAt      string                   `json:"created_at,omitempty"`
-	UpdatedAt      string                   `json:"updated_at,omitempty"`
-	Generation     *EmailTemplateGeneration `json:"generation,omitempty"`
-	Blocks         []map[string]any         `json:"blocks,omitempty"`
+	ID             string            `json:"id"`
+	Name           map[string]string `json:"name"`
+	Subject        map[string]string `json:"subject"`
+	Description    string            `json:"description"`
+	Status         string            `json:"status"`
+	Category       string            `json:"category"`
+	Starter        bool              `json:"starter"`
+	OwnerPluginKey string            `json:"owner_plugin_key"`
+	FormID         string            `json:"form_id"`
+	Locales        []string          `json:"locales"`
+	SendableByAPI  bool              `json:"sendable_by_api"`
+	// UseCompanyLayout and Design arrived with haij#2558.
+	UseCompanyLayout bool                     `json:"use_company_layout"`
+	Design           map[string]any           `json:"design"`
+	CreatedAt        string                   `json:"created_at,omitempty"`
+	UpdatedAt        string                   `json:"updated_at,omitempty"`
+	Generation       *EmailTemplateGeneration `json:"generation,omitempty"`
+	Blocks           []map[string]any         `json:"blocks,omitempty"`
 }
 
 // EmailTemplateGeneration is the state of a template's AI generation:
@@ -958,8 +965,9 @@ type EmailTemplateCreateInput struct {
 	Locale   string `json:"locale,omitempty"`
 }
 
-// EmailTemplatePreview is one locale of a template compiled in memory,
-// merge tags left as written.
+// EmailTemplatePreview is one locale of a template compiled in memory:
+// merge tags left as written, or, for a contact, its contact.* and
+// company.* tags rendered as a campaign send renders them.
 type EmailTemplatePreview struct {
 	Locale string `json:"locale"`
 	HTML   string `json:"html"`
@@ -1001,11 +1009,17 @@ func (c *Client) GetEmailTemplate(ctx context.Context, id string) (*EmailTemplat
 }
 
 // PreviewEmailTemplate compiles one locale of a template (empty locale:
-// the template's own). The server writes nothing.
-func (c *Client) PreviewEmailTemplate(ctx context.Context, id, locale string) (*EmailTemplatePreview, error) {
+// the template's own). With a contactID the contact.* and company.* tags
+// render for that contact (needs the contacts scope, haij#2558), and a
+// locale the template has no copy for falls back to its own language.
+// The server writes nothing.
+func (c *Client) PreviewEmailTemplate(ctx context.Context, id, locale, contactID string) (*EmailTemplatePreview, error) {
 	q := url.Values{}
 	if locale != "" {
 		q.Set("locale", locale)
+	}
+	if contactID != "" {
+		q.Set("contact_id", contactID)
 	}
 	var wrap struct {
 		Data EmailTemplatePreview `json:"data"`
@@ -1070,13 +1084,46 @@ type ContactPage struct {
 	NextCursor string    `json:"next_cursor"`
 }
 
-// ListContactsOptions controls contacts.list. Email and ExternalID are
-// exact identifier matches (the email case-folded server-side).
-type ListContactsOptions struct {
-	Limit      int
-	Cursor     string
+// ContactConsentStates are the values the consent filter takes: the
+// email_marketing states a decision can leave. "unknown" (no decision on
+// file) is a state a contact reports, not one the API filters on.
+var ContactConsentStates = []string{"granted", "withdrawn", "denied"}
+
+// ContactFilter is what contacts.list and contacts.count match, combined
+// with AND. Email and ExternalID are exact identifier matches (the email
+// case-folded server-side), Tag a tag's name in any letter case (an
+// unknown name matches nothing) and Consent the email_marketing state
+// (one of ContactConsentStates; anything else is 422).
+type ContactFilter struct {
 	Email      string
 	ExternalID string
+	Tag        string
+	Consent    string
+}
+
+func (f ContactFilter) query(q url.Values) {
+	if f.Email != "" {
+		q.Set("email", f.Email)
+	}
+	if f.ExternalID != "" {
+		q.Set("external_id", f.ExternalID)
+	}
+	if f.Tag != "" {
+		q.Set("tag", f.Tag)
+	}
+	if f.Consent != "" {
+		q.Set("consent", f.Consent)
+	}
+}
+
+// ListContactsOptions controls contacts.list. A consent-filtered page
+// reads at most 2,000 contacts, so it can hold fewer than Limit (none,
+// even) while HasMore is true: follow NextCursor, with the same filter,
+// until HasMore is false.
+type ListContactsOptions struct {
+	ContactFilter
+	Limit  int
+	Cursor string
 }
 
 // ContactUpsertInput is the find-or-create body. At least one of Email,
@@ -1134,17 +1181,29 @@ func (c *Client) ListContacts(ctx context.Context, opts ListContactsOptions) (*C
 	if opts.Cursor != "" {
 		q.Set("cursor", opts.Cursor)
 	}
-	if opts.Email != "" {
-		q.Set("email", opts.Email)
-	}
-	if opts.ExternalID != "" {
-		q.Set("external_id", opts.ExternalID)
-	}
+	opts.ContactFilter.query(q)
 	var out ContactPage
 	if err := c.do(ctx, "GET", "/api/v1/contacts", q, nil, "", &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
+}
+
+// CountContacts counts the contacts the filter matches (every contact
+// without one). Needs the contacts scope. With Consent the server reads
+// every matching contact, so the count is exact but slower.
+func (c *Client) CountContacts(ctx context.Context, f ContactFilter) (int, error) {
+	q := url.Values{}
+	f.query(q)
+	var wrap struct {
+		Data struct {
+			Count int `json:"count"`
+		} `json:"data"`
+	}
+	if err := c.do(ctx, "GET", "/api/v1/contacts/count", q, nil, "", &wrap); err != nil {
+		return 0, err
+	}
+	return wrap.Data.Count, nil
 }
 
 // GetContact fetches one contact.
@@ -1343,13 +1402,45 @@ type EnvPlugin struct {
 	InstalledAt string `json:"installed_at"`
 }
 
+// EnvSendingDomain is the workspace's own sending domain (haij#2558).
+// Status is none, pending, blocked or verified; Blocker names what holds
+// verification up (e.g. dmarc_missing) when one is known; Campaigns is
+// sendable, needs_plan_upgrade or needs_verified_domain.
+type EnvSendingDomain struct {
+	Domain    *string `json:"domain"`
+	Status    string  `json:"status"`
+	Blocker   *string `json:"blocker"`
+	Campaigns string  `json:"campaigns"`
+}
+
+// EnvReviews is the Reviews plugin's settings, present only while the
+// plugin is installed and enabled (haij#2558). ReviewURL is nil while no
+// location is enabled.
+type EnvReviews struct {
+	ReviewURL *string         `json:"review_url"`
+	Badge     EnvReviewsBadge `json:"badge"`
+}
+
+// EnvReviewsBadge is the rating badge's display settings. Corner is
+// bottom_left or bottom_right; Placement corner or action_button.
+type EnvReviewsBadge struct {
+	Enabled     bool   `json:"enabled"`
+	Corner      string `json:"corner"`
+	Placement   string `json:"placement"`
+	Dismissible bool   `json:"dismissible"`
+}
+
 // Env is the full /api/v1/env payload — the tenant's developer-facing
-// configuration with all credentials redacted.
+// configuration with all credentials redacted. No mail-config secret
+// reaches it: SendingDomain is the domain and its state only.
 type Env struct {
-	Plan     string       `json:"plan"`
-	APIKeys  []EnvAPIKey  `json:"api_keys"`
-	Webhooks []EnvWebhook `json:"webhooks"`
-	Plugins  []EnvPlugin  `json:"plugins"`
+	Plan              string            `json:"plan"`
+	APIKeys           []EnvAPIKey       `json:"api_keys"`
+	Webhooks          []EnvWebhook      `json:"webhooks"`
+	Plugins           []EnvPlugin       `json:"plugins"`
+	SendingDomain     *EnvSendingDomain `json:"sending_domain"`
+	Reviews           *EnvReviews       `json:"reviews"`
+	EmailLayoutExists bool              `json:"email_layout_exists"`
 }
 
 // EnvPull fetches the sanitized tenant config snapshot — the network
@@ -1360,6 +1451,52 @@ func (c *Client) EnvPull(ctx context.Context) (*Env, error) {
 	}
 	err := c.do(ctx, "GET", "/api/v1/env", nil, nil, "", &wrap)
 	if err != nil {
+		return nil, err
+	}
+	return &wrap.Data, nil
+}
+
+// Brand is the workspace brand as the SDK manifest serves it
+// (haij#2558): Core holds the design tokens that are set and the resolved
+// properties of the parts every surface draws (core.components), Plugins
+// the same per enabled plugin that draws on the brand, keyed by plugin
+// key. LogoURL is nil while the workspace has no logo. A workspace that
+// never set a brand answers the blank brand.
+type Brand struct {
+	Core    map[string]any `json:"core"`
+	Plugins map[string]any `json:"plugins"`
+	LogoURL *string        `json:"logo_url"`
+}
+
+// GetBrand reads the workspace brand. The server stores nothing.
+func (c *Client) GetBrand(ctx context.Context) (*Brand, error) {
+	var wrap struct {
+		Data Brand `json:"data"`
+	}
+	if err := c.do(ctx, "GET", "/api/v1/brand", nil, nil, "", &wrap); err != nil {
+		return nil, err
+	}
+	return &wrap.Data, nil
+}
+
+// EmailLayout is the company email layout (haij#2558): the design and
+// the header and footer blocks that wrap every template with
+// use_company_layout. Blocks are shaped as a template's are.
+type EmailLayout struct {
+	ID        string           `json:"id"`
+	Design    map[string]any   `json:"design"`
+	Blocks    []map[string]any `json:"blocks"`
+	CreatedAt string           `json:"created_at,omitempty"`
+	UpdatedAt string           `json:"updated_at,omitempty"`
+}
+
+// GetEmailLayout reads the company email layout. A workspace without one
+// answers 404 not_found: the read never makes one.
+func (c *Client) GetEmailLayout(ctx context.Context) (*EmailLayout, error) {
+	var wrap struct {
+		Data EmailLayout `json:"data"`
+	}
+	if err := c.do(ctx, "GET", "/api/v1/email_layout", nil, nil, "", &wrap); err != nil {
 		return nil, err
 	}
 	return &wrap.Data, nil

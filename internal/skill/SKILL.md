@@ -65,12 +65,26 @@ haij auth logout
 haij link --profile prod
 ```
 
-### `env` — pull sanitized tenant config
+### `env` — pull sanitized tenant config and setup state
 
 ```bash
 # API key labels, plan, webhook endpoints, installed plugins (no secrets)
 haij env pull --json > .env.haij.json
 ```
+
+`data` also says how far the workspace is set up for email:
+
+- `sending_domain`: `{domain, status, blocker, campaigns}`. `domain` is the
+  custom sending domain or `null`; `status` is `none`, `pending`, `blocked`
+  or `verified`; `blocker` names what holds verification up (e.g.
+  `dmarc_missing`) or is `null`; `campaigns` is `sendable`,
+  `needs_plan_upgrade` (the plan has no custom domain) or
+  `needs_verified_domain`. No mail-server secret is ever included.
+- `reviews`: `null` unless the Reviews app is installed and enabled, else
+  `{review_url, badge: {enabled, corner, placement, dismissible}}`
+  (`review_url` is `null` while no location is enabled).
+- `email_layout_exists`: whether the company email layout exists (see
+  `layout` below).
 
 ### `forms` — manage forms
 
@@ -177,8 +191,11 @@ haij workflows run <workflow_id> --payload "$(cat payload.json)"
 
 ```bash
 haij templates list --status published --category marketing --json
-haij templates get <template_id> --json        # sendable_by_api, generation.status
+haij templates get <template_id> --json        # sendable_by_api, use_company_layout, design, generation.status
 haij templates preview <template_id> --locale en        # HTML; --text for plain text
+# Render the contact.* and company.* tags for one contact, as a campaign would
+# (escaped; other tags render their fallback or nothing). Needs the contacts scope.
+haij templates preview <template_id> --contact <contact_id> --json
 
 # Create a draft from a brief. The server answers 202 and generates the
 # email with AI in the background (uses AI credits; 5 per minute per
@@ -190,7 +207,16 @@ haij templates create --name "Spring launch" \
 ```
 
 The API never publishes, sends, edits or deletes a template: a person
-publishes it in haij. `name` and `subject` are per-locale maps
+publishes it in haij. `use_company_layout` is the effective value (a template
+that never set it takes its kind's default; an ordinary one reads `false`) and
+`design` is the template's own style config (colours, font, widths, button,
+per-zone styles, UTM tracking); a blank value follows the workspace brand. Once
+the workspace has a company layout, a template with `use_company_layout: true`
+is wrapped in the layout's header and footer and sent in the layout's design;
+until then every template is sent as it is, with its own design. With
+`--contact`, a `--locale` the template has no copy for renders in the
+template's own language and `data.locale` names it (a person also sees a
+`note:` line on stderr). `name` and `subject` are per-locale maps
 (`{"en": "...", "sv": "..."}`). Only a template with `sendable_by_api: true`
 can be used by a send. Errors: `payment_required` (402, out of AI credits),
 `ai_unavailable` (503), `ai_busy` (409, retry after a few seconds),
@@ -207,6 +233,30 @@ with no `form_id`: its options link to `#`) and `form_cta_without_form` (a
 Form CTA with no `form_id`: it renders nothing). A warning is not a failure
 and the exit code stays 0, but fix them in haij before the template is
 published and sent: the API cannot edit a template.
+
+### `layout` and `brand` — the company email layout and the workspace brand
+
+```bash
+haij layout get --json   # {id, design, blocks, created_at, updated_at}
+haij brand get --json    # {core, plugins, logo_url}
+```
+
+`layout get` shows the company email layout: its `design` (the one sent for
+every template that uses the layout) and its `blocks`, the header and footer,
+shaped as a template's blocks with a `zone`. A workspace has at most one. While
+it has none the command exits 5 with `not_found`: the read never makes one; the
+app does when its email builder first opens the layout
+(`haij env pull --json` → `data.email_layout_exists`).
+
+`brand get` shows the workspace brand exactly as the SDK manifest serves it:
+`core` holds the design tokens that are set (`accent`, `text_on_accent`,
+`text`, `background`, `surface`, `border`, `font`, `radius`, `shadow`,
+`spacing`, `logo`) and `components` (`button`, `input`, `card` with resolved,
+CSS-ready properties); a token never set is absent, and `inherit` stands for
+the host page's own value. `plugins` has one entry per enabled plugin that
+draws on the brand, keyed by plugin key. `logo_url` is the logo's permanent
+URL or `null`. Both commands only read; set the brand and edit the layout in
+haij.
 
 ### `webhooks` — manage outbound webhooks
 
@@ -237,6 +287,8 @@ read/write; without it the API answers 403 (exit 3).
 
 ```bash
 haij contacts list --email ada@example.com --json     # exact identifier match
+haij contacts list --tag VIP --consent granted --json # filters combine with AND
+haij contacts count --tag VIP --consent granted       # prints the number; --json: data.count
 haij contacts get <contact_id> --json
 # Find-or-create by email, external id or phone. A found contact keeps its
 # name, locale and traits (first write wins); use update to change them.
@@ -247,6 +299,15 @@ haij contacts consent withdraw <contact_id>                   # idempotent
 ```
 
 `consent.email_marketing` is `granted`, `withdrawn`, `denied` or `unknown`.
+`--tag` is a tag's name in any letter case (an unknown name matches nothing);
+`--consent` takes `granted`, `withdrawn` or `denied` (`unknown`, no decision on
+file, is not a filter: the CLI refuses it with exit 2). **A consent-filtered
+page reads at most 2,000 contacts, so it can hold fewer than `--limit`
+contacts, none even, while `has_more` is true.** Follow the `next page`
+breadcrumb (it repeats the filters with `--cursor`) until `has_more` is false;
+a person sees a `more:` line on stderr. `contacts count` takes the same
+filters, counts every contact without one, and with `--consent` is exact but
+slower on a large company.
 A suppressed email creates nothing (422 `contact_suppressed`); identifiers
 that belong to two existing contacts answer 409 `identifier_conflict`
 (merge them in the app). The API never deletes, merges or exports contacts.
@@ -357,7 +418,7 @@ Tools: forms (`haij_list_forms`, `haij_get_form`, `haij_create_form`,
 `haij_update_field`, `haij_remove_field`), entries (`haij_list_entries`, `haij_get_entry`, `haij_create_entry`),
 `haij_run_workflow`, `haij_search`, email templates (`haij_list_templates`,
 `haij_get_template`, `haij_preview_template`, `haij_create_template`) and
-contacts (`haij_list_contacts`, `haij_get_contact`, `haij_upsert_contact`,
+contacts (`haij_list_contacts`, `haij_count_contacts`, `haij_get_contact`, `haij_upsert_contact`,
 `haij_update_contact`, `haij_withdraw_consent`). The contacts tools need the
 key's `contacts` scope. Unlike `haij forms fields update --config`, the
 `haij_update_field` tool MERGES `config` into the field's current one (a key

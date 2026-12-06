@@ -186,7 +186,7 @@ var catalog = []Command{
 	{
 		Name:       "haij env pull",
 		Flags:      []Flag{profileFlag, jsonFlag},
-		Summary:    "Print sanitized tenant config (api-key labels, plan, webhook endpoints, plugins).",
+		Summary:    "Print sanitized tenant config (api-key labels, plan, webhook endpoints, plugins) and setup state: the sending domain (status, blocker, whether campaigns can be sent), Reviews (review link and badge, when the app is on) and email_layout_exists.",
 		Effect:     EffectRead,
 		Idempotent: true,
 	},
@@ -498,14 +498,14 @@ var catalog = []Command{
 			profileFlag,
 			jsonFlag,
 		},
-		Summary:    "List email templates, starters included, with cursor pagination; filter by --status and --category.",
+		Summary:    "List email templates, starters included, with cursor pagination; filter by --status and --category. Each carries use_company_layout (effective) and its own design.",
 		Effect:     EffectRead,
 		Idempotent: true,
 	},
 	{
 		Name:       "haij templates get",
 		Flags:      []Flag{{Name: "--id", Type: "string"}, profileFlag, jsonFlag},
-		Summary:    "Fetch one email template with its blocks, sendable_by_api and AI generation status; data.warnings lists placeholder \"#\" links and form blocks with no form.",
+		Summary:    "Fetch one email template with its blocks, sendable_by_api, use_company_layout, design and AI generation status; data.warnings lists placeholder \"#\" links and form blocks with no form.",
 		Effect:     EffectRead,
 		Idempotent: true,
 		Args:       []Arg{{Name: "id", Required: true}},
@@ -515,11 +515,12 @@ var catalog = []Command{
 		Flags: []Flag{
 			{Name: "--id", Type: "string"},
 			{Name: "--locale", Type: "string"},
+			{Name: "--contact", Type: "string"},
 			{Name: "--text", Type: "bool"},
 			profileFlag,
 			jsonFlag,
 		},
-		Summary:    "Render one locale of a template (HTML, or plain text with --text); writes nothing.",
+		Summary:    "Render one locale of a template (HTML, or plain text with --text); --contact <id> renders the contact.* and company.* tags for that contact as a campaign would (needs the contacts scope). Writes nothing.",
 		Effect:     EffectRead,
 		Idempotent: true,
 		Args:       []Arg{{Name: "id", Required: true}},
@@ -542,18 +543,50 @@ var catalog = []Command{
 		Idempotent: true,
 	},
 
-	// ---- contacts (6) -------------------------------------------------
+	// ---- email layout and brand (2) -----------------------------------
+	{
+		Name:       "haij layout get",
+		Flags:      []Flag{profileFlag, jsonFlag},
+		Summary:    "Show the company email layout: its design and header and footer blocks, which wrap every template with use_company_layout. Exits 5 (not_found) while the workspace has none; the read never makes one.",
+		Effect:     EffectRead,
+		Idempotent: true,
+	},
+	{
+		Name:       "haij brand get",
+		Flags:      []Flag{profileFlag, jsonFlag},
+		Summary:    "Show the workspace brand as the SDK manifest serves it (core tokens, components, per-plugin values) plus logo_url.",
+		Effect:     EffectRead,
+		Idempotent: true,
+	},
+
+	// ---- contacts (7) -------------------------------------------------
 	{
 		Name: "haij contacts list",
 		Flags: []Flag{
 			{Name: "--email", Type: "string"},
 			{Name: "--external-id", Type: "string"},
+			{Name: "--tag", Type: "string"},
+			{Name: "--consent", Type: "enum", Values: []string{"granted", "withdrawn", "denied"}},
 			{Name: "--cursor", Type: "string"},
 			{Name: "--limit", Type: "int"},
 			profileFlag,
 			jsonFlag,
 		},
-		Summary:    "List contacts with cursor pagination; --email and --external-id match one identifier exactly. Needs the contacts scope.",
+		Summary:    "List contacts with cursor pagination; --email and --external-id match one identifier exactly, --tag a tag by name, --consent the email_marketing state (filters AND). A consent-filtered page can be short, even empty, with has_more true: follow the cursor. Needs the contacts scope.",
+		Effect:     EffectRead,
+		Idempotent: true,
+	},
+	{
+		Name: "haij contacts count",
+		Flags: []Flag{
+			{Name: "--email", Type: "string"},
+			{Name: "--external-id", Type: "string"},
+			{Name: "--tag", Type: "string"},
+			{Name: "--consent", Type: "enum", Values: []string{"granted", "withdrawn", "denied"}},
+			profileFlag,
+			jsonFlag,
+		},
+		Summary:    "Count the contacts the contacts-list filters match (every contact without one). Needs the contacts scope.",
 		Effect:     EffectRead,
 		Idempotent: true,
 	},

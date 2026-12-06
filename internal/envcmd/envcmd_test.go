@@ -285,3 +285,83 @@ func TestEnvPull_UnknownSubcommand(t *testing.T) {
 		t.Errorf("expected exit=2, got %d (stderr=%s)", exit, stderr.String())
 	}
 }
+
+// TestEnvPull_SetupState pins haij#2558: the sending domain, Reviews and
+// email_layout_exists reach --json as sent and the text dump in words.
+func TestEnvPull_SetupState(t *testing.T) {
+	body := `{"data":{"plan":"advanced","api_keys":[],"webhooks":[],"plugins":[],
+		"sending_domain":{"domain":"mail.acme.com","status":"blocked","blocker":"dmarc_missing","campaigns":"needs_verified_domain"},
+		"reviews":{"review_url":"https://g.page/r/abc/review","badge":{"enabled":true,"corner":"bottom_left","placement":"action_button","dismissible":false}},
+		"email_layout_exists":true}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	configHome(t)
+	writeProfile(t, srv.URL, "test-token")
+
+	var stdout, stderr bytes.Buffer
+	if exit := RunWith([]string{"pull"}, "", false, &stdout, &stderr, stubFactory(srv)); exit != 0 {
+		t.Fatalf("exit=%d stderr=%s", exit, stderr.String())
+	}
+	for _, want := range []string{
+		"domain:    mail.acme.com",
+		"status:    blocked",
+		"blocker:   dmarc_missing",
+		"campaigns: needs_verified_domain",
+		"review_url: https://g.page/r/abc/review",
+		"badge:      enabled=true corner=bottom_left placement=action_button dismissible=false",
+		"email_layout_exists: true",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("text dump lacks %q:\n%s", want, stdout.String())
+		}
+	}
+
+	stdout.Reset()
+	if exit := RunWith([]string{"pull", "--json"}, "", false, &stdout, &stderr, stubFactory(srv)); exit != 0 {
+		t.Fatalf("--json exit=%d", exit)
+	}
+	var env struct {
+		Data struct {
+			SendingDomain map[string]any `json:"sending_domain"`
+			Reviews       map[string]any `json:"reviews"`
+			Layout        bool           `json:"email_layout_exists"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Data.SendingDomain["blocker"] != "dmarc_missing" || env.Data.Reviews["badge"].(map[string]any)["corner"] != "bottom_left" || !env.Data.Layout {
+		t.Errorf("--json data = %+v", env.Data)
+	}
+}
+
+// TestEnvPull_NoDomainNoReviews: a workspace without a custom domain and
+// without the Reviews app reads as such, not as blanks.
+func TestEnvPull_NoDomainNoReviews(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"plan":"free","api_keys":[],"webhooks":[],"plugins":[],
+			"sending_domain":{"domain":null,"status":"none","blocker":null,"campaigns":"needs_plan_upgrade"},
+			"reviews":null,"email_layout_exists":false}}`))
+	}))
+	defer srv.Close()
+	configHome(t)
+	writeProfile(t, srv.URL, "test-token")
+
+	var stdout, stderr bytes.Buffer
+	if exit := RunWith([]string{"pull"}, "", false, &stdout, &stderr, stubFactory(srv)); exit != 0 {
+		t.Fatalf("exit=%d", exit)
+	}
+	out := stdout.String()
+	for _, want := range []string{"domain:    (none)", "status:    none", "campaigns: needs_plan_upgrade", "(off: the Reviews app", "email_layout_exists: false"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("text dump lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "blocker:") {
+		t.Errorf("a null blocker printed a line:\n%s", out)
+	}
+}

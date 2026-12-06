@@ -41,7 +41,8 @@ type Payload struct {
 
 // TOOL_NAMES is the curated surface: the 8 tools of spec 30 Phase 4
 // with form fields (#34) after the form tools, then email templates
-// (haij#1070) and contacts (haij#1071). Its order
+// (haij#1070), contacts (haij#1071) and the workspace reads env, brand
+// and email layout (#49). Its order
 // is canonical, and the tools slice below, which tools/list and `haij
 // mcp tools` print, follows it. An attested consent grant is
 // deliberately not a tool: a person makes that statement, with
@@ -70,6 +71,9 @@ var TOOL_NAMES = []string{
 	"haij_upsert_contact",
 	"haij_update_contact",
 	"haij_withdraw_consent",
+	"haij_get_env",
+	"haij_get_brand",
+	"haij_get_email_layout",
 }
 
 // All returns the canonical catalogue. Order matches TOOL_NAMES.
@@ -459,6 +463,39 @@ var tools = []Tool{
 			"properties": {
 				"contact_id": {"type": "string", "description": "Contact uuid (v7)."}
 			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_get_env",
+		Title:       "Get workspace configuration",
+		Annotations: Annotations{Title: "Get workspace configuration", ReadOnlyHint: true, IdempotentHint: true},
+		Description: "Returns the workspace's developer configuration, with no secret in it: plan, API keys (label and prefix only), webhooks (no signing secret), installed plugins, the sending domain and whether campaigns can be sent, Reviews, and email_layout_exists. Same data as haij env pull.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"properties": {},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_get_brand",
+		Title:       "Get brand",
+		Annotations: Annotations{Title: "Get brand", ReadOnlyHint: true, IdempotentHint: true},
+		Description: "Returns the workspace brand as the SDK manifest serves it: the design tokens that are set, the resolved parts every surface draws (core.components), the same per enabled plugin, and logo_url (null without a logo). A workspace that never set a brand answers the blank brand. Same data as haij brand get.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"properties": {},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_get_email_layout",
+		Title:       "Get email layout",
+		Annotations: Annotations{Title: "Get email layout", ReadOnlyHint: true, IdempotentHint: true},
+		Description: "Returns the company email layout: its design and the header and footer blocks that wrap every template with use_company_layout. A workspace without one answers not_found (haij makes it when the email builder first opens the layout); haij_get_env's email_layout_exists says which. Same data as haij layout get.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"properties": {},
 			"additionalProperties": false
 		}`),
 	},

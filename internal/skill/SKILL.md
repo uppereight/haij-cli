@@ -457,7 +457,9 @@ Tools: forms (`haij_list_forms`, `haij_get_form`, `haij_create_form`,
 `haij_run_workflow`, `haij_search`, email templates (`haij_list_templates`,
 `haij_get_template`, `haij_preview_template`, `haij_create_template`) and
 contacts (`haij_list_contacts`, `haij_count_contacts`, `haij_get_contact`, `haij_upsert_contact`,
-`haij_update_contact`, `haij_withdraw_consent`). The contacts tools need the
+`haij_update_contact`, `haij_withdraw_consent`), and the workspace reads
+`haij_get_env`, `haij_get_brand` and `haij_get_email_layout` (the data of
+`env pull`, `brand get` and `layout get`). The contacts tools need the
 key's `contacts` scope. Unlike `haij forms fields update --config`, the
 `haij_update_field` tool MERGES `config` into the field's current one (a key
 set to null is removed). `haij_remove_field` is destructive: it also deletes

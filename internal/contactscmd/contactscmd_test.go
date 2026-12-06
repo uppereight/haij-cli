@@ -363,7 +363,7 @@ func TestContactsTagConsentFilters(t *testing.T) {
 	if env.Breadcrumbs[0].Cmd != "haij contacts list --tag 'two words' --consent withdrawn --cursor "+ctID {
 		t.Errorf("next page breadcrumb = %q", env.Breadcrumbs[0].Cmd)
 	}
-	if !strings.Contains(env.Summary, "follow next_cursor") {
+	if !strings.Contains(env.Summary, "follow meta.next_cursor") {
 		t.Errorf("summary does not say a consent page can be short: %q", env.Summary)
 	}
 	if env.Breadcrumbs[1].Cmd != "haij contacts count --tag 'two words' --consent withdrawn" {

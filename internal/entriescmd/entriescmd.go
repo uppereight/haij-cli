@@ -78,6 +78,7 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 }
 
 func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	args, legacy := cmdutil.TakeLegacyEnvelope(args, stderr)
 	opts := client.ListEntriesOptions{}
 	since := ""
 	for i := 0; i < len(args); i++ {
@@ -151,11 +152,9 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 				envelope.Breadcrumb{Action: "read an entry", Cmd: fmt.Sprintf("haij entries get --form-id %s %s", e.FormID, e.ID)},
 			)
 		}
-		env := envelope.Success(
-			data,
+		env := cmdutil.ListSuccess(page.Data, page.HasMore, page.NextCursor,
 			fmt.Sprintf("Listed %d entr%s", len(page.Data), entrySuffix(len(page.Data))),
-			crumbs,
-		)
+			crumbs, legacy, data)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0

@@ -182,6 +182,7 @@ func filterArgs(f client.ContactFilter) string {
 }
 
 func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	args, legacy := cmdutil.TakeLegacyEnvelope(args, stderr)
 	opts := client.ListContactsOptions{}
 	for i := 0; i < len(args); i++ {
 		if n := parseFilter(&opts.ContactFilter, args, i); n > 0 {
@@ -228,14 +229,14 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 				Cmd:    nextPageCmd(opts, page.NextCursor),
 			})
 			if opts.Consent != "" {
-				summary += "; a consent-filtered page reads at most 2,000 contacts, so follow next_cursor until has_more is false"
+				summary += "; a consent-filtered page reads at most 2,000 contacts, so follow meta.next_cursor until meta.has_more is false"
 			}
 		}
 		crumbs = append(crumbs,
 			envelope.Breadcrumb{Action: "count matches", Cmd: "haij contacts count" + filterArgs(opts.ContactFilter)},
 			envelope.Breadcrumb{Action: "find or create a contact", Cmd: "haij contacts upsert --email <email>"},
 		)
-		env := envelope.Success(data, summary, crumbs)
+		env := cmdutil.ListSuccess(page.Data, page.HasMore, page.NextCursor, summary, crumbs, legacy, data)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0

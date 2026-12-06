@@ -118,7 +118,7 @@ func TestApiKeysLifecycle(t *testing.T) {
 	if exit != 0 {
 		t.Fatalf("list exit=%d", exit)
 	}
-	rows := env["data"].(map[string]any)["data"].([]any)
+	rows := env["data"].([]any)
 	if len(rows) != 1 {
 		t.Fatalf("expected 1 key in list, got %d", len(rows))
 	}
@@ -141,7 +141,7 @@ func TestApiKeysLifecycle(t *testing.T) {
 	if exit != 0 {
 		t.Fatalf("list-after-revoke exit=%d", exit)
 	}
-	rows = env["data"].(map[string]any)["data"].([]any)
+	rows = env["data"].([]any)
 	first = rows[0].(map[string]any)
 	if first["revoked_at"] == nil || first["revoked_at"] == "" {
 		t.Errorf("expected revoked_at to be set after revoke, got %v", first["revoked_at"])

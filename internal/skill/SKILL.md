@@ -16,6 +16,34 @@ The `haij` CLI is a single Go binary that wraps the haij Public API v1
 }
 ```
 
+**List commands** (`forms list`, `forms fields list`, `entries list`,
+`workflows list`, `webhooks list`, `webhooks deliveries`, `apikeys list`,
+`templates list`, `contacts list`, `search`) put the items at `data` as a
+plain array and their paging in `meta`:
+
+```json
+{
+  "ok": true,
+  "data": [{"id": "..."}, {"id": "..."}],
+  "meta": {"has_more": true, "next_cursor": "0192..."},
+  "summary": "Listed 2 contacts",
+  "breadcrumbs": [{"action": "next page", "cmd": "haij contacts list --cursor 0192..."}],
+  "error": null
+}
+```
+
+Read the items with `jq '.data[]'`. While `meta.has_more` is true, run the
+`next page` breadcrumb (or the same command with `--cursor
+<meta.next_cursor>`); `next_cursor` is `null` on the last page. A list
+that never pages (`apikeys list`, `forms fields list`) reads `has_more:
+false`, so one loop serves every list. Other commands have no `meta`.
+
+Before 0.13 the list sat one level down (`.data.data[]`, and
+`.data.forms[]` for `forms list`) with `has_more` / `next_cursor` beside
+it. `--legacy-envelope` on a list command, or `HAIJ_LEGACY_ENVELOPE=1`,
+gives that shape back for the 0.13 releases only, with a warning on
+stderr; it goes in 0.14. Move scripts to `.data[]` and `.meta`.
+
 This file is embedded into the binary via `//go:embed` (see
 `cli/cmd/haij/main.go`); `haij --help --agent` prints it verbatim so
 agents can introspect the surface without a network round-trip.
@@ -303,8 +331,8 @@ haij contacts consent withdraw <contact_id>                   # idempotent
 `--consent` takes `granted`, `withdrawn` or `denied` (`unknown`, no decision on
 file, is not a filter: the CLI refuses it with exit 2). **A consent-filtered
 page reads at most 2,000 contacts, so it can hold fewer than `--limit`
-contacts, none even, while `has_more` is true.** Follow the `next page`
-breadcrumb (it repeats the filters with `--cursor`) until `has_more` is false;
+contacts, none even, while `meta.has_more` is true.** Follow the `next page`
+breadcrumb (it repeats the filters with `--cursor`) until `meta.has_more` is false;
 a person sees a `more:` line on stderr. `contacts count` takes the same
 filters, counts every contact without one, and with `--consent` is exact but
 slower on a large company.
@@ -333,7 +361,7 @@ A contact who withdrew or was denied cannot be re-granted over the API
 ```bash
 haij search "lead capture" --json
 haij search acme --types entry --form-ids <form_id>,<form_id> --json
-haij search acme --limit 20 --cursor <next_cursor> --json
+haij search acme --limit 20 --cursor <meta.next_cursor> --json
 ```
 
 Newest first across the three types. A form matches on its title or

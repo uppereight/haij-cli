@@ -44,7 +44,7 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 	var run func(cmdutil.Resolved) int
 	switch args[0] {
 	case "list":
-		run = func(res cmdutil.Resolved) int { return runList(res.Client, stdout, stderr, jsonMode) }
+		run = func(res cmdutil.Resolved) int { return runList(res.Client, args[1:], stdout, stderr, jsonMode) }
 	case "create":
 		run = func(res cmdutil.Resolved) int {
 			return runCreate(res.Client, res.ProfileName, args[1:], stdout, stderr, jsonMode)
@@ -73,19 +73,19 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 	return run(res)
 }
 
-func runList(c *client.Client, stdout, stderr io.Writer, jsonMode bool) int {
+func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	_, legacy := cmdutil.TakeLegacyEnvelope(args, stderr)
 	page, err := c.ListAPIKeys(context.Background())
 	if err != nil {
 		return cmdutil.EmitClientError(err, stdout, stderr, jsonMode, nil)
 	}
 	if jsonMode {
-		env := envelope.Success(
-			map[string]any{"data": page.Data},
+		// Every key in one answer: meta.has_more is always false.
+		env := cmdutil.ListSuccess(page.Data, false, "",
 			fmt.Sprintf("Listed %d api key%s", len(page.Data), pluralS(len(page.Data))),
 			[]envelope.Breadcrumb{
 				{Action: "create api key", Cmd: "haij apikeys create --label ci-bot --scopes read,write"},
-			},
-		)
+			}, legacy, map[string]any{"data": page.Data})
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0

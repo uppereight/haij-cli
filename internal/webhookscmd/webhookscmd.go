@@ -96,6 +96,7 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 }
 
 func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	args, legacy := cmdutil.TakeLegacyEnvelope(args, stderr)
 	limit := 0
 	cursor := ""
 	for i := 0; i < len(args); i++ {
@@ -128,13 +129,14 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 			"has_more":    page.HasMore,
 			"next_cursor": page.NextCursor,
 		}
-		env := envelope.Success(
-			data,
+		crumbs := []envelope.Breadcrumb{}
+		if page.HasMore {
+			crumbs = append(crumbs, envelope.Breadcrumb{Action: "next page", Cmd: "haij webhooks list --cursor " + page.NextCursor})
+		}
+		crumbs = append(crumbs, envelope.Breadcrumb{Action: "create webhook", Cmd: "haij webhooks create --url <url> --events form.created"})
+		env := cmdutil.ListSuccess(page.Data, page.HasMore, page.NextCursor,
 			fmt.Sprintf("Listed %d webhook%s", len(page.Data), pluralS(len(page.Data))),
-			[]envelope.Breadcrumb{
-				{Action: "create webhook", Cmd: "haij webhooks create --url <url> --events form.created"},
-			},
-		)
+			crumbs, legacy, data)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
@@ -371,6 +373,7 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 }
 
 func runDeliveries(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	args, legacy := cmdutil.TakeLegacyEnvelope(args, stderr)
 	opts := client.ListWebhookDeliveriesOptions{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -431,7 +434,8 @@ func runDeliveries(c *client.Client, args []string, stdout, stderr io.Writer, js
 				break
 			}
 		}
-		env := envelope.Success(data, fmt.Sprintf("Listed %d deliver%s", len(page.Data), pluralY(len(page.Data))), crumbs)
+		env := cmdutil.ListSuccess(page.Data, page.HasMore, page.NextCursor,
+			fmt.Sprintf("Listed %d deliver%s", len(page.Data), pluralY(len(page.Data))), crumbs, legacy, data)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0

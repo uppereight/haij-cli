@@ -136,7 +136,7 @@ func TestWebhooksLifecycle(t *testing.T) {
 	if strings.Contains(raw, sentSecret) {
 		t.Errorf("list shows the signing secret: %s", raw)
 	}
-	rows := env["data"].(map[string]any)["data"].([]any)
+	rows := env["data"].([]any)
 	if len(rows) != 1 {
 		t.Fatalf("expected 1 webhook, got %d", len(rows))
 	}
@@ -428,15 +428,13 @@ func TestDeliveriesShowSyntheticMarker(t *testing.T) {
 		t.Fatalf("exit=%d stderr=%s", exit, stderr.String())
 	}
 	var env struct {
-		Data struct {
-			Data []map[string]any `json:"data"`
-		} `json:"data"`
+		Data []map[string]any `json:"data"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
 		t.Fatalf("decode: %v\n%s", err, stdout.String())
 	}
-	if d := env.Data.Data; len(d) != 2 || d[0]["synthetic"] != true || d[0]["trigger_id"] != "evt1" || d[1]["synthetic"] != false {
-		t.Errorf("deliveries = %v", env.Data.Data)
+	if d := env.Data; len(d) != 2 || d[0]["synthetic"] != true || d[0]["trigger_id"] != "evt1" || d[1]["synthetic"] != false {
+		t.Errorf("deliveries = %v", env.Data)
 	}
 
 	stdout.Reset()

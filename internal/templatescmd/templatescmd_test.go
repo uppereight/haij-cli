@@ -103,7 +103,7 @@ func TestTemplatesList(t *testing.T) {
 		t.Fatalf("json exit=%d", exit)
 	}
 	env := envelopeOf(t, out)
-	rows := env["data"].(map[string]any)["data"].([]any)
+	rows := env["data"].([]any)
 	name := rows[0].(map[string]any)["name"].(map[string]any)
 	if name["en"] != "Spring launch" {
 		t.Errorf("name is not a per-locale map: %v", rows[0])

@@ -109,16 +109,16 @@ func TestEntriesListCursorPagination(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
 		t.Fatalf("parse envelope: %v\n%s", err, stdout.String())
 	}
-	data := env["data"].(map[string]any)
-	rows := data["data"].([]any)
+	rows := env["data"].([]any)
 	if len(rows) != 25 {
 		t.Fatalf("expected 25 entries, got %d", len(rows))
 	}
-	if data["has_more"] != true {
-		t.Errorf("expected has_more=true, got %v", data["has_more"])
+	meta := env["meta"].(map[string]any)
+	if meta["has_more"] != true {
+		t.Errorf("expected meta.has_more=true, got %v", meta["has_more"])
 	}
-	if data["next_cursor"] != "cur-2" {
-		t.Errorf("expected next_cursor=cur-2, got %v", data["next_cursor"])
+	if meta["next_cursor"] != "cur-2" {
+		t.Errorf("expected meta.next_cursor=cur-2, got %v", meta["next_cursor"])
 	}
 
 	// Verify breadcrumb shows the next-page cmd.
@@ -171,16 +171,14 @@ func TestEntriesListEveryForm(t *testing.T) {
 		t.Errorf("requests = %v, want one GET /api/v1/entries", paths)
 	}
 	var env struct {
-		Data struct {
-			Data []map[string]any `json:"data"`
-		} `json:"data"`
+		Data        []map[string]any               `json:"data"`
 		Breadcrumbs []struct{ Action, Cmd string } `json:"breadcrumbs"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
 		t.Fatalf("decode: %v\n%s", err, stdout.String())
 	}
-	if len(env.Data.Data) != 2 {
-		t.Errorf("rows = %v", env.Data.Data)
+	if len(env.Data) != 2 {
+		t.Errorf("rows = %v", env.Data)
 	}
 	cmds := map[string]string{}
 	for _, b := range env.Breadcrumbs {

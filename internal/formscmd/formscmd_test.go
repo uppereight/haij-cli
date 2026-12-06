@@ -260,13 +260,13 @@ func TestForms_CursorPagination(t *testing.T) {
 		t.Fatalf("page1 exit=%d", exit)
 	}
 	var env1 struct {
-		Data struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+		Meta struct {
 			HasMore    bool   `json:"has_more"`
 			NextCursor string `json:"next_cursor"`
-			Forms      []struct {
-				ID string `json:"id"`
-			} `json:"forms"`
-		} `json:"data"`
+		} `json:"meta"`
 		Breadcrumbs []struct {
 			Action string `json:"action"`
 			Cmd    string `json:"cmd"`
@@ -275,8 +275,8 @@ func TestForms_CursorPagination(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &env1); err != nil {
 		t.Fatalf("parse page1: %v\n%s", err, stdout.String())
 	}
-	if !env1.Data.HasMore || env1.Data.NextCursor != "02" || len(env1.Data.Forms) != 2 {
-		t.Errorf("unexpected page1: %+v", env1.Data)
+	if !env1.Meta.HasMore || env1.Meta.NextCursor != "02" || len(env1.Data) != 2 {
+		t.Errorf("unexpected page1: %+v %+v", env1.Data, env1.Meta)
 	}
 	// Breadcrumb must include the next-page cmd with the concrete cursor.
 	hasNext := false
@@ -296,17 +296,17 @@ func TestForms_CursorPagination(t *testing.T) {
 		t.Fatalf("page2 exit=%d", exit)
 	}
 	var env2 struct {
-		Data struct {
-			HasMore    bool   `json:"has_more"`
-			NextCursor string `json:"next_cursor"`
-			Forms      []struct {
-				ID string `json:"id"`
-			} `json:"forms"`
+		Data []struct {
+			ID string `json:"id"`
 		} `json:"data"`
+		Meta struct {
+			HasMore    bool    `json:"has_more"`
+			NextCursor *string `json:"next_cursor"`
+		} `json:"meta"`
 	}
 	_ = json.Unmarshal(stdout.Bytes(), &env2)
-	if env2.Data.HasMore || env2.Data.NextCursor != "" || len(env2.Data.Forms) != 1 {
-		t.Errorf("unexpected page2: %+v", env2.Data)
+	if env2.Meta.HasMore || env2.Meta.NextCursor != nil || len(env2.Data) != 1 {
+		t.Errorf("unexpected page2: %+v %+v", env2.Data, env2.Meta)
 	}
 }
 
@@ -632,10 +632,8 @@ func TestForms_ProfileFlagDispatchesToDifferentTenants(t *testing.T) {
 
 	// (4) The two id sets are disjoint — no cross-tenant leakage.
 	type listEnv struct {
-		Data struct {
-			Forms []struct {
-				ID string `json:"id"`
-			} `json:"forms"`
+		Data []struct {
+			ID string `json:"id"`
 		} `json:"data"`
 	}
 	var envA, envB listEnv
@@ -646,21 +644,51 @@ func TestForms_ProfileFlagDispatchesToDifferentTenants(t *testing.T) {
 		t.Fatalf("decode prod: %v\n%s", err, stdoutB.String())
 	}
 	stagingIDs := map[string]bool{}
-	for _, f := range envA.Data.Forms {
+	for _, f := range envA.Data {
 		stagingIDs[f.ID] = true
 	}
-	for _, f := range envB.Data.Forms {
+	for _, f := range envB.Data {
 		if stagingIDs[f.ID] {
 			t.Errorf("cross-tenant leak: form %q appeared in both staging AND prod responses", f.ID)
 		}
 	}
-	if len(envA.Data.Forms) == 0 || len(envB.Data.Forms) == 0 {
-		t.Fatalf("expected both responses to carry forms (got staging=%d, prod=%d)", len(envA.Data.Forms), len(envB.Data.Forms))
+	if len(envA.Data) == 0 || len(envB.Data) == 0 {
+		t.Fatalf("expected both responses to carry forms (got staging=%d, prod=%d)", len(envA.Data), len(envB.Data))
 	}
 
 	// (5) The two profiles point at different base_urls — record this in
 	// the test for future debug. The factory honours p.BaseURL.
 	if stagingSrv.URL == prodSrv.URL {
 		t.Fatal("test bug: staging + prod servers share a URL — cannot distinguish dispatch")
+	}
+}
+
+// TestForms_ListLegacyEnvelope pins #41: forms list kept its list at
+// data.forms before 0.13; --legacy-envelope and HAIJ_LEGACY_ENVELOPE=1
+// give that shape back for one release.
+func TestForms_ListLegacyEnvelope(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"01","title":"a"}],"has_more":false,"next_cursor":null}`))
+	}))
+	defer srv.Close()
+	configHome(t)
+	writeProfile(t, srv.URL, "test-token")
+
+	for _, c := range []struct {
+		args []string
+		env  string
+	}{
+		{[]string{"list", "--legacy-envelope", "--json"}, ""},
+		{[]string{"list", "--json"}, "1"},
+	} {
+		t.Setenv("HAIJ_LEGACY_ENVELOPE", c.env)
+		var stdout, stderr bytes.Buffer
+		if exit := RunWith(c.args, "", false, &stdout, &stderr, stubFactory(srv)); exit != 0 {
+			t.Fatalf("%v env=%q: exit=%d", c.args, c.env, exit)
+		}
+		if out := stdout.String(); !strings.Contains(out, `"data":{"forms":[{"id":"01"`) || strings.Contains(out, `"meta"`) {
+			t.Errorf("%v env=%q: %s", c.args, c.env, out)
+		}
 	}
 }

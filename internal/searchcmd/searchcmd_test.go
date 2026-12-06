@@ -85,12 +85,12 @@ func TestSearchJSON(t *testing.T) {
 	}
 
 	var env struct {
-		OK   bool `json:"ok"`
-		Data struct {
-			Data       []map[string]any `json:"data"`
-			HasMore    bool             `json:"has_more"`
-			NextCursor string           `json:"next_cursor"`
-		} `json:"data"`
+		OK   bool             `json:"ok"`
+		Data []map[string]any `json:"data"`
+		Meta struct {
+			HasMore    bool   `json:"has_more"`
+			NextCursor string `json:"next_cursor"`
+		} `json:"meta"`
 		Breadcrumbs []struct {
 			Action string `json:"action"`
 			Cmd    string `json:"cmd"`
@@ -99,14 +99,14 @@ func TestSearchJSON(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
 		t.Fatalf("decode: %v\n%s", err, stdout.String())
 	}
-	if !env.OK || len(env.Data.Data) != 2 || !env.Data.HasMore || env.Data.NextCursor != "en1" {
+	if !env.OK || len(env.Data) != 2 || !env.Meta.HasMore || env.Meta.NextCursor != "en1" {
 		t.Fatalf("envelope = %s", stdout.String())
 	}
-	form := env.Data.Data[0]
+	form := env.Data[0]
 	if _, ok := form["snippet"]; !ok || form["snippet"] != nil || form["title"] != "Lead capture" {
 		t.Errorf("form hit not passed through: %v", form)
 	}
-	if entry := env.Data.Data[1]; len(entry) != 4 {
+	if entry := env.Data[1]; len(entry) != 4 {
 		t.Errorf("entry hit gained or lost keys: %v", entry)
 	}
 	cmds := map[string]string{}
@@ -166,5 +166,25 @@ func TestSearchServerValidation(t *testing.T) {
 	exit := RunWith([]string{"lead", "--json"}, "", false, &stdout, &stderr, stubFactory(srv))
 	if exit == 0 || !strings.Contains(stdout.String(), "validation_failed") {
 		t.Errorf("exit=%d stdout=%s", exit, stdout.String())
+	}
+}
+
+// TestSearchLegacyEnvelope pins #41: --legacy-envelope is never part of
+// the query, and it gives back the pre-0.13 page object.
+func TestSearchLegacyEnvelope(t *testing.T) {
+	t.Setenv("HAIJ_LEGACY_ENVELOPE", "")
+	srv, seen := server(t, 200, twoHits)
+	var stdout, stderr bytes.Buffer
+	if exit := RunWith([]string{"lead", "--legacy-envelope", "--json"}, "", false, &stdout, &stderr, stubFactory(srv)); exit != 0 {
+		t.Fatalf("exit=%d stderr=%s", exit, stderr.String())
+	}
+	if q := (*seen)[0].Get("q"); q != "lead" {
+		t.Errorf("query = %q, want lead", q)
+	}
+	if out := stdout.String(); !strings.Contains(out, `"data":{"data":[`) || strings.Contains(out, `"meta"`) {
+		t.Errorf("legacy shape = %s", out)
+	}
+	if !strings.Contains(stderr.String(), "warning:") {
+		t.Errorf("no deprecation warning on stderr: %q", stderr.String())
 	}
 }

@@ -75,7 +75,7 @@ func runGet(c *client.Client, stdout, stderr io.Writer, jsonMode bool) int {
 		env := envelope.Success(l,
 			fmt.Sprintf("Company email layout %s: %d block%s (%s)", l.ID, len(l.Blocks), pluralS(len(l.Blocks)), zones),
 			[]envelope.Breadcrumb{
-				{Action: "templates that use it", Cmd: "haij templates list --json | jq '.data.data[] | select(.use_company_layout)'"},
+				{Action: "templates that use it", Cmd: "haij templates list --json | jq '.data[] | select(.use_company_layout)'"},
 				{Action: "the brand a blank design value follows", Cmd: "haij brand get"},
 			})
 		out, _ := envelope.Render(env)

@@ -44,6 +44,14 @@ it. `--legacy-envelope` on a list command, or `HAIJ_LEGACY_ENVELOPE=1`,
 gives that shape back for the 0.13 releases only, with a warning on
 stderr; it goes in 0.14. Move scripts to `.data[]` and `.meta`.
 
+**A replayed write** carries `"replayed": true` (absent otherwise). haij
+answered from its Idempotency-Key cache, so the command changed nothing
+now: `data` is the answer to an earlier request with the same key, and
+may no longer be the current state. The summary starts with `Replayed:`,
+the first breadcrumb checks the current state, the next one (when there
+is one) makes the request anew, and a human run prints a warning on
+stderr. Branch on `.replayed`, not on the summary text.
+
 This file is embedded into the binary via `//go:embed` (see
 `cli/cmd/haij/main.go`); `haij --help --agent` prints it verbatim so
 agents can introspect the surface without a network round-trip.
@@ -491,17 +499,28 @@ haij doctor --json
   command. `--help` stays text.
 - Repository-local `.haij.yaml` overrides `default_profile` when the
   cwd is inside a linked project (spec test #54).
-- Mutating commands send an Idempotency-Key derived from
-  `sha256(profile + command + sorted-args)`, so a rerun within 24h is
-  deduplicated by the server (spec test #22). Not every command is safe
-  to rerun: check `idempotent` in `haij commands --json`. `workflows run`
-  is not, unless you pass `--idempotency-key`; `webhooks test` and
-  `trigger` send again every time; `webhooks create` without `--secret`
-  creates a new webhook every time (the generated secret differs).
-- `idempotent: true` on a create command holds for 24h only. The same
-  command a day later, or with `--no-idempotency` (`forms` commands),
-  creates a second resource, e.g. a second API key. Check with a list
-  command before re-creating.
+- Creates send an Idempotency-Key derived from
+  `sha256(profile + command + sorted-args)`, so a rerun within 24h returns
+  the first resource instead of a second one (spec test #22): `forms
+  create`, `workflows create`, `entries create`, `templates create` and
+  `webhooks create --secret`. That answer is marked `"replayed": true`,
+  and the resource it names may since have been archived or deleted;
+  check before relying on it. `--no-idempotency` (`forms create`), a new
+  `--idempotency-key`, another `--external-id` (`entries create`) or
+  another `--label` (`webhooks create`) makes a new request.
+- State changes derive no key, so every run reaches haij: `forms
+  publish`, `archive` and `restore`, `workflows update` and `publish`,
+  `webhooks retry`, `contacts consent grant`. Before 0.13.2 they did, and
+  a repeat within 24h after the state changed in between reported success
+  and did nothing. `--no-idempotency` is still accepted there and changes
+  nothing. An explicit `--idempotency-key` is still sent, and a reuse of
+  it replays the first answer.
+- Not every command is safe to rerun: check `idempotent` in `haij
+  commands --json`. `workflows run` is not, unless you pass
+  `--idempotency-key`; `webhooks test` and `trigger` send again every
+  time; `apikeys create`, `contacts consent grant` and `webhooks create`
+  without `--secret` write again every time (a second key, another
+  consent decision, a second webhook).
 - Every breadcrumb's `cmd` is directly pastable; concrete IDs are
   substituted for placeholders when the value is known.
 

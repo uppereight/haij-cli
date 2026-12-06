@@ -71,16 +71,18 @@ func handleCreateTemplate(ctx context.Context, c *client.Client, args map[string
 	}
 	key := client.IdempotencyKey("mcp", "templates.create",
 		[]string{"--name=" + in.Name, "--brief=" + in.Brief, "--category=" + in.Category, "--locale=" + in.Locale})
-	t, err := c.CreateEmailTemplate(ctx, in, key)
+	var info client.ResponseInfo
+	t, err := c.CreateEmailTemplate(client.WithResponseInfo(ctx, &info), in, key)
 	if err != nil {
 		return nil, wrapAPIError(err)
 	}
-	// A repeat returns the first draft; once it has finished generating,
-	// its blocks are checked like haij_get_template checks them.
+	// A repeat returns the first draft, flagged as a replay (#47); once it
+	// has finished generating, its blocks are checked like
+	// haij_get_template checks them.
 	if templatecheck.Finished(t) {
-		return successResult(templatecheck.ViewOf(t)), nil
+		return writeResult(templatecheck.ViewOf(t), &info), nil
 	}
-	return successResult(t), nil
+	return writeResult(t, &info), nil
 }
 
 func handleListContacts(ctx context.Context, c *client.Client, args map[string]any) (any, error) {

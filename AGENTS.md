@@ -39,8 +39,9 @@ Nothing else is gated. There is no dev server.
   `auth`, `link`, `doctor`, `listen`, `trigger`, `mcp`, `completion`). Each exports
   `Run(args, profile, json, stdout, stderr) int` and returns the process exit code.
 - `internal/client/` — the REST client. Every endpoint path is a string literal here.
-- `internal/envelope/` — the `{ok, data, meta?, summary, breadcrumbs, error}` JSON envelope
-  every `--json` command emits.
+- `internal/envelope/` — the `{ok, data, meta?, replayed?, summary, breadcrumbs, error}`
+  JSON envelope every `--json` command emits. `replayed: true` marks an answer haij
+  served from its Idempotency-Key cache (#47).
   A list command puts the plain list at `data` and its paging in `meta`
   through `cmdutil.ListSuccess`, and takes `--legacy-envelope` (the pre-0.13
   shape) until 0.14 (#41).
@@ -63,6 +64,12 @@ Nothing else is gated. There is no dev server.
 
 ## Conventions a newcomer gets wrong
 
+- **Derive an Idempotency-Key for creates only** (`client.IdempotencyKey`). haij
+  replays a key's stored answer for 24 hours, so a derived key on a state change
+  (publish, archive, restore, a rename, a retry, a consent grant) reports success
+  and does nothing once the state changed in between (#47). Every write that can
+  send a key passes `client.WithResponseInfo` and marks a replay through
+  `cmdutil.Replay`.
 - **One table here copies a Ruby constant in the Rails repo by hand** and drifts:
   the field-type list in `internal/mcptools/catalog.go` (the `type` enum of
   `haij_add_field` / `haij_update_field`) and `internal/formscmd/fields.go`
@@ -73,8 +80,10 @@ Nothing else is gated. There is no dev server.
   whole used to mirror `Haij::McpToolBuilder`; it now leads and is not kept in
   parity.
 - **Tests never hit a real server.** Every command test spins up `httptest.Server`
-  fixtures. A green suite does not prove the endpoint exists in Rails; check
-  `config/routes.rb` in the monorepo before adding a client call.
+  fixtures. `internal/idemfake` puts haij's Idempotency-Key cache (replay by key,
+  method, path and body as 200; 409 on another body) in front of one. A green suite
+  does not prove the endpoint exists in Rails; check `config/routes.rb` in the
+  monorepo before adding a client call.
 - **Config isolation in tests and manual runs:** `HAIJ_CONFIG_HOME=<dir containing
   config.json>` overrides the profile location. Never test against the real
   `~/.config/haij/config.json`.

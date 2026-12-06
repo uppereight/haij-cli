@@ -338,11 +338,11 @@ func TestWebhooksUpdateDeliveriesRetry(t *testing.T) {
 		t.Errorf("table lacks the response status:\n%s", out)
 	}
 
-	// retry: nested route, keyed, and both ids required.
+	// retry: nested route, no Idempotency-Key (#47), and both ids required.
 	if exit, _, errOut := run("retry", "d1", "--webhook-id", "wh1"); exit != 0 {
 		t.Fatalf("retry exit=%d stderr=%s", exit, errOut)
 	}
-	if r := seen[len(seen)-1]; r.Method != "POST" || r.Path != "/api/v1/webhooks/wh1/deliveries/d1/retries" || r.Key == "" {
+	if r := seen[len(seen)-1]; r.Method != "POST" || r.Path != "/api/v1/webhooks/wh1/deliveries/d1/retries" || r.Key != "" {
 		t.Errorf("retry request = %+v", r)
 	}
 	n := len(seen)

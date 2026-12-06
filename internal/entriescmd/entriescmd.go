@@ -294,7 +294,13 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 		"--data=" + dataRaw,
 	})
 
-	entry, err := c.CreateEntry(context.Background(), in, idempotencyKey)
+	// That replay is flagged (#47): the entry it names may since have
+	// been deleted.
+	replay := &cmdutil.Replay{
+		Check: fmt.Sprintf("haij entries list --form-id %s", in.FormID),
+		Again: fmt.Sprintf("haij entries create --form-id %s --data %s --external-id <another-id>", in.FormID, cmdutil.ShellQuote(dataRaw)),
+	}
+	entry, err := c.CreateEntry(client.WithResponseInfo(context.Background(), &replay.Info), in, idempotencyKey)
 	if err != nil {
 		return cmdutil.EmitClientError(err, stdout, stderr, jsonMode, []envelope.Breadcrumb{
 			{Action: "list form fields", Cmd: fmt.Sprintf("haij forms get %s", in.FormID)},
@@ -310,10 +316,12 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 				{Action: "list entries", Cmd: fmt.Sprintf("haij entries list --form-id %s", in.FormID)},
 			},
 		)
+		replay.Mark(&env)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
 	}
+	replay.Note(stderr)
 	fmt.Fprintf(stdout, "Created entry %s (form %s)\n", entry.ID, entry.FormID)
 	return 0
 }

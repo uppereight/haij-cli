@@ -483,10 +483,12 @@ func runConsentGrant(c *client.Client, profileName string, args []string, stdout
 		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
 	}
 
-	// Keyed on everything attested, so a retried grant is one decision.
-	key := client.IdempotencyKey(profileName, "contacts.consent.grant",
-		[]string{id, in.Basis, in.Statement, in.ObtainedAt, in.IP, in.UserAgent})
-	d, err := c.GrantConsent(context.Background(), id, in, key)
+	// No Idempotency-Key (#47). A key made from the attested values
+	// replayed the first grant's 201 for 24 hours, ahead of haij's check,
+	// so a grant after a withdrawal reported "granted" where haij refuses
+	// it (409 consent_withdrawn). A repeated grant records one more
+	// granted decision with the same proof.
+	d, err := c.GrantConsent(context.Background(), id, in, "")
 	if err != nil {
 		return emitError(err, stdout, stderr, jsonMode)
 	}

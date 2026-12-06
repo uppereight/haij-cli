@@ -340,13 +340,17 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 		idempotencyKey = client.IdempotencyKey(profileName, "templates.create", rawArgs)
 	}
 
-	t, err := c.CreateEmailTemplate(context.Background(), in, idempotencyKey)
+	// A replay is flagged (#47): the draft it names may since have been
+	// deleted.
+	replay := &cmdutil.Replay{}
+	t, err := c.CreateEmailTemplate(client.WithResponseInfo(context.Background(), &replay.Info), in, idempotencyKey)
 	if err != nil {
 		return emitError(err, stdout, stderr, jsonMode)
 	}
+	replay.Check = fmt.Sprintf("haij templates get %s", t.ID)
 
 	if wait {
-		return waitForGeneration(c, t, timeout, stdout, stderr, jsonMode)
+		return waitForGeneration(c, t, replay, timeout, stdout, stderr, jsonMode)
 	}
 
 	summary := fmt.Sprintf("Draft template %s created; generation queued. Publish it in haij once generation.status is completed.", t.ID)
@@ -364,10 +368,12 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 			{Action: "check generation", Cmd: fmt.Sprintf("haij templates get %s", t.ID)},
 			{Action: "preview", Cmd: fmt.Sprintf("haij templates preview %s", t.ID)},
 		})
+		replay.Mark(&env)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
 	}
+	replay.Note(stderr)
 	fmt.Fprintln(stdout, summary)
 	fmt.Fprintf(stdout, "Check it with: haij templates get %s\n", t.ID)
 	templatecheck.Print(stderr, warnings)
@@ -377,7 +383,7 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 // waitForGeneration polls the template until its AI generation leaves
 // pending/running or the timeout passes. Completed exits 0; failed and
 // timed out exit 1 with the template as it last read.
-func waitForGeneration(c *client.Client, t *client.EmailTemplate, timeout time.Duration, stdout, stderr io.Writer, jsonMode bool) int {
+func waitForGeneration(c *client.Client, t *client.EmailTemplate, replay *cmdutil.Replay, timeout time.Duration, stdout, stderr io.Writer, jsonMode bool) int {
 	deadline := time.Now().Add(timeout)
 	for inProgress(generationStatus(t)) {
 		if !time.Now().Before(deadline) {
@@ -411,10 +417,12 @@ func waitForGeneration(c *client.Client, t *client.EmailTemplate, timeout time.D
 		env := envelope.Success(view, summary+templatecheck.Summary(view.Warnings), []envelope.Breadcrumb{
 			{Action: "preview", Cmd: fmt.Sprintf("haij templates preview %s", t.ID)},
 		})
+		replay.Mark(&env)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
 	}
+	replay.Note(stderr)
 	fmt.Fprintln(stdout, summary)
 	fmt.Fprintf(stdout, "Preview it with: haij templates preview %s\n", t.ID)
 	templatecheck.Print(stderr, view.Warnings)

@@ -8,8 +8,9 @@
 //   - Profile-bound authentication (loads ApiKey or OAuth bearer
 //     token from ~/.config/haij/config.json — see
 //     internal/profile, spec 30 Phase 5).
-//   - Auto-generated Idempotency-Key headers derived from
-//     {profile, command, args} hash (spec test #22).
+//   - Idempotency-Key headers derived from a {profile, command, args}
+//     hash for creates (spec test #22), never for a state change (#47),
+//     and replay detection on the answer (ResponseInfo).
 //   - Mapping HTTP-level errors into envelope.Error so the
 //     basecamp-style --json output stays faithful to the API error
 //     envelope from spec 27 Phase 1 (test #8).
@@ -204,6 +205,7 @@ func (c *Client) GetForm(ctx context.Context, id string) (*Form, error) {
 
 // CreateForm posts a new form.
 func (c *Client) CreateForm(ctx context.Context, in FormCreateInput, idempotencyKey string) (*Form, error) {
+	expectFresh(ctx, http.StatusCreated)
 	body := map[string]any{"form": in}
 	var wrap struct {
 		Data Form `json:"data"`
@@ -325,6 +327,7 @@ func (c *Client) ListFormFields(ctx context.Context, formID string) ([]FormField
 
 // CreateFormField adds a field to a form; without a position it goes last.
 func (c *Client) CreateFormField(ctx context.Context, formID string, in FormFieldInput, idempotencyKey string) (*FormField, error) {
+	expectFresh(ctx, http.StatusCreated)
 	body := map[string]any{"field": in}
 	var wrap struct {
 		Data FormField `json:"data"`
@@ -474,6 +477,7 @@ type EntryCreateInput struct {
 // CreateEntry posts a new entry to a form and returns the created
 // Entry. Pass an Idempotency-Key for retry-safe submission semantics.
 func (c *Client) CreateEntry(ctx context.Context, in EntryCreateInput, idempotencyKey string) (*Entry, error) {
+	expectFresh(ctx, http.StatusCreated)
 	if in.FormID == "" {
 		return nil, errors.New("client: CreateEntry requires FormID")
 	}
@@ -558,6 +562,7 @@ func (c *Client) GetWorkflow(ctx context.Context, id string) (*Workflow, error) 
 
 // CreateWorkflow posts a new workflow.
 func (c *Client) CreateWorkflow(ctx context.Context, in WorkflowInput, idempotencyKey string) (*Workflow, error) {
+	expectFresh(ctx, http.StatusCreated)
 	body := map[string]any{"workflow": in}
 	var wrap struct {
 		Data Workflow `json:"data"`
@@ -613,6 +618,7 @@ func (c *Client) DestroyWorkflow(ctx context.Context, id, idempotencyKey string)
 
 // RunWorkflow dispatches a published workflow with a payload.
 func (c *Client) RunWorkflow(ctx context.Context, id string, payload map[string]any, idempotencyKey string) (*WorkflowExecution, error) {
+	expectFresh(ctx, http.StatusAccepted)
 	body := map[string]any{"payload": payload}
 	var wrap struct {
 		Data WorkflowExecution `json:"data"`
@@ -831,6 +837,7 @@ func (c *Client) GetWebhook(ctx context.Context, id string) (*Webhook, error) {
 
 // CreateWebhook posts a new webhook subscription.
 func (c *Client) CreateWebhook(ctx context.Context, in WebhookInput, idempotencyKey string) (*Webhook, error) {
+	expectFresh(ctx, http.StatusCreated)
 	body := map[string]any{"webhook": in}
 	var wrap struct {
 		Data Webhook `json:"data"`
@@ -1043,6 +1050,7 @@ func (c *Client) PreviewEmailTemplate(ctx context.Context, id, locale, contactID
 // Always send an Idempotency-Key: a repeat returns the first answer and
 // charges no credits.
 func (c *Client) CreateEmailTemplate(ctx context.Context, in EmailTemplateCreateInput, idempotencyKey string) (*EmailTemplate, error) {
+	expectFresh(ctx, http.StatusAccepted)
 	body := map[string]any{"email_template": in}
 	var wrap struct {
 		Data EmailTemplate `json:"data"`
@@ -1253,6 +1261,7 @@ func (c *Client) UpdateContact(ctx context.Context, id string, in ContactUpdateI
 
 // GrantConsent records an attested email_marketing grant for a contact.
 func (c *Client) GrantConsent(ctx context.Context, contactID string, in ConsentGrantInput, idempotencyKey string) (*ConsentDecision, error) {
+	expectFresh(ctx, http.StatusCreated)
 	body := map[string]any{"consent": in}
 	var wrap struct {
 		Data ConsentDecision `json:"data"`
@@ -1310,6 +1319,7 @@ func (c *Client) ListAPIKeys(ctx context.Context) (*APIKeyPage, error) {
 // raw_token exactly once — callers MUST surface it to the operator
 // because it cannot be retrieved later.
 func (c *Client) CreateAPIKey(ctx context.Context, in APIKeyInput, idempotencyKey string) (*APIKey, error) {
+	expectFresh(ctx, http.StatusCreated)
 	body := map[string]any{"api_key": in}
 	var wrap struct {
 		Data APIKey `json:"data"`
@@ -1611,6 +1621,7 @@ func (c *Client) doStatus(ctx context.Context, method, path string, query url.Va
 		return 0, fmt.Errorf("client: %s %s: %w", method, path, err)
 	}
 	defer resp.Body.Close()
+	noteResponse(ctx, method, idempotencyKey != "", resp)
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -1710,7 +1721,11 @@ func nonJSONErrorMessage(resp *http.Response, body []byte) string {
 }
 
 // IdempotencyKey derives a deterministic key from the inputs that
-// should produce the same server-side resource. Spec 30 test #22:
+// should produce the same server-side resource. Use it for creates only:
+// haij answers the same key with its stored answer for 24 hours, so a
+// key derived for a state change (publish, archive, rename, a retry)
+// replays an outdated answer after the state changed in between and the
+// command does nothing (#47). Spec 30 test #22:
 // running `haij forms create --title foo --description bar` twice in
 // the same shell must auto-generate the SAME `Idempotency-Key`
 // header so the server returns the same form id.

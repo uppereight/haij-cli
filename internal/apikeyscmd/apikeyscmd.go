@@ -105,24 +105,19 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 
 func runCreate(c *client.Client, profileName string, args []string, stdout, stderr io.Writer, jsonMode bool) int {
 	in := client.APIKeyInput{}
-	rawArgs := []string{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
 		case a == "--label" && i+1 < len(args):
 			in.Label = args[i+1]
-			rawArgs = append(rawArgs, "--label="+args[i+1])
 			i++
 		case strings.HasPrefix(a, "--label="):
 			in.Label = strings.TrimPrefix(a, "--label=")
-			rawArgs = append(rawArgs, a)
 		case a == "--scopes" && i+1 < len(args):
 			in.Scopes = splitScopes(args[i+1])
-			rawArgs = append(rawArgs, "--scopes="+args[i+1])
 			i++
 		case strings.HasPrefix(a, "--scopes="):
 			in.Scopes = splitScopes(strings.TrimPrefix(a, "--scopes="))
-			rawArgs = append(rawArgs, a)
 		}
 	}
 	if in.Label == "" {
@@ -134,8 +129,10 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
 	}
 
-	idempotencyKey := client.IdempotencyKey(profileName, "apikeys.create", rawArgs)
-	key, err := c.CreateAPIKey(context.Background(), in, idempotencyKey)
+	// No Idempotency-Key (#47). haij keeps no raw_token in its replay
+	// cache, so a rerun within 24 hours answered with the first key (even
+	// a revoked one) and no token. Each run mints a new key.
+	key, err := c.CreateAPIKey(context.Background(), in, "")
 	if err != nil {
 		// A key mints only scopes it holds itself (haij#1071); say where a
 		// key with more scopes comes from.

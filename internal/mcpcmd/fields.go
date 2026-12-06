@@ -38,11 +38,12 @@ func handleAddField(ctx context.Context, c *client.Client, args map[string]any) 
 		return nil, requiredArg("type")
 	}
 	key, _ := args["idempotency_key"].(string)
-	field, err := c.CreateFormField(ctx, formID, in, key)
+	var info client.ResponseInfo
+	field, err := c.CreateFormField(client.WithResponseInfo(ctx, &info), formID, in, key)
 	if err != nil {
 		return nil, wrapAPIError(err)
 	}
-	return successResult(field), nil
+	return writeResult(field, &info), nil
 }
 
 func handleUpdateField(ctx context.Context, c *client.Client, args map[string]any) (any, error) {

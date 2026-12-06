@@ -35,9 +35,13 @@ type Error struct {
 
 // Envelope is the basecamp-style wrapper for every --json output.
 type Envelope struct {
-	OK          bool         `json:"ok"`
-	Data        interface{}  `json:"data"`
-	Meta        *Meta        `json:"meta,omitempty"`
+	OK   bool        `json:"ok"`
+	Data interface{} `json:"data"`
+	Meta *Meta       `json:"meta,omitempty"`
+	// Replayed is true when haij answered from its Idempotency-Key cache
+	// (24 hours): the command changed nothing now and data is the earlier
+	// answer, which may no longer be the current state (#47).
+	Replayed    bool         `json:"replayed,omitempty"`
 	Summary     string       `json:"summary"`
 	Breadcrumbs []Breadcrumb `json:"breadcrumbs"`
 	Error       *Error       `json:"error"`

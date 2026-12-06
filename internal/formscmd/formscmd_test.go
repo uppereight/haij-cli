@@ -412,15 +412,16 @@ func TestForms_Archive(t *testing.T) {
 }
 
 // TestForms_Restore covers `haij forms restore` (#3): DELETE on the
-// archival resource, an auto Idempotency-Key, and a draft form back.
+// archival resource, no derived Idempotency-Key (#47), and a draft form
+// back.
 func TestForms_Restore(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "DELETE" || r.URL.Path != "/api/v1/forms/01H99/archival" {
 			http.NotFound(w, r)
 			return
 		}
-		if r.Header.Get("Idempotency-Key") == "" {
-			t.Errorf("restore sent no Idempotency-Key")
+		if k := r.Header.Get("Idempotency-Key"); k != "" {
+			t.Errorf("restore sent Idempotency-Key %q", k)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"data":{"id":"01H99","title":"Old","status":"draft","display_mode":"all_on_page","created_at":"2024-01-01T00:00:00Z","updated_at":"2024-01-05T00:00:00Z"}}`))

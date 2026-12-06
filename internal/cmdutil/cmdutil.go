@@ -398,3 +398,50 @@ func ShellQuote(s string) string {
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
+
+// ReplayNotice says what a replayed answer means (#47).
+const ReplayNotice = "Replayed: haij returned its stored answer to an earlier request with the same Idempotency-Key (kept 24 hours), so this run changed nothing and the result may no longer be current."
+
+// Replay describes a write that can be answered from haij's
+// Idempotency-Key cache: Info is filled by the client (pass
+// client.WithResponseInfo(ctx, &r.Info)), Check is the command that shows
+// the current state and Again how to make the request anew.
+type Replay struct {
+	Info  client.ResponseInfo
+	Check string
+	Again string
+}
+
+// Mark flags env as replayed when the answer was one: replayed: true, the
+// notice ahead of the summary, and breadcrumbs to check the state and to
+// do it again.
+func (r *Replay) Mark(env *envelope.Envelope) {
+	if r == nil || !r.Info.Replayed {
+		return
+	}
+	env.Replayed = true
+	env.Summary = ReplayNotice + " Earlier result: " + env.Summary
+	var crumbs []envelope.Breadcrumb
+	if r.Check != "" {
+		crumbs = append(crumbs, envelope.Breadcrumb{Action: "check the current state", Cmd: r.Check})
+	}
+	if r.Again != "" {
+		crumbs = append(crumbs, envelope.Breadcrumb{Action: "do it again as a new request", Cmd: r.Again})
+	}
+	env.Breadcrumbs = append(crumbs, env.Breadcrumbs...)
+}
+
+// Note prints the replay warning for a human on stderr, if the answer
+// was a replay.
+func (r *Replay) Note(stderr io.Writer) {
+	if r == nil || !r.Info.Replayed {
+		return
+	}
+	fmt.Fprintln(stderr, "warning: "+ReplayNotice)
+	if r.Check != "" {
+		fmt.Fprintf(stderr, "  current state: %s\n", r.Check)
+	}
+	if r.Again != "" {
+		fmt.Fprintf(stderr, "  to do it again: %s\n", r.Again)
+	}
+}

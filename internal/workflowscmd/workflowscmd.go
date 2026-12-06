@@ -243,14 +243,22 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
 	}
 
+	// A rerun within 24 hours returns the first workflow; that answer is
+	// a replay, flagged as one (#47).
 	if idempotencyKey == "" {
 		idempotencyKey = client.IdempotencyKey(profileName, "workflows.create", rawArgs)
 	}
 
-	wf, err := c.CreateWorkflow(context.Background(), in, idempotencyKey)
+	again := "haij workflows create --name " + cmdutil.ShellQuote(in.Name) + " --trigger-type " + cmdutil.ShellQuote(in.TriggerType)
+	if in.FormID != "" {
+		again += " --form-id " + in.FormID
+	}
+	replay := &cmdutil.Replay{Again: again + " --idempotency-key <new-key>"}
+	wf, err := c.CreateWorkflow(client.WithResponseInfo(context.Background(), &replay.Info), in, idempotencyKey)
 	if err != nil {
 		return cmdutil.EmitClientError(err, stdout, stderr, jsonMode, nil)
 	}
+	replay.Check = fmt.Sprintf("haij workflows get %s", wf.ID)
 
 	if jsonMode {
 		env := envelope.Success(
@@ -261,10 +269,12 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 				{Action: "fetch", Cmd: fmt.Sprintf("haij workflows get %s", wf.ID)},
 			},
 		)
+		replay.Mark(&env)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
 	}
+	replay.Note(stderr)
 	fmt.Fprintf(stdout, "Created workflow %s — %q (status=%s)\n", wf.ID, wf.Name, wf.Status)
 	return 0
 }
@@ -310,11 +320,15 @@ func runUpdate(c *client.Client, profileName string, args []string, stdout, stde
 		env := envelope.Failure("nothing_to_update", "haij workflows update needs --name; a workflow's steps are edited in haij", nil)
 		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
 	}
-	if idempotencyKey == "" {
-		idempotencyKey = client.IdempotencyKey(profileName, "workflows.update", append([]string{id}, rawArgs...))
+	// No derived Idempotency-Key (#47): renaming A, B, then A again within
+	// 24 hours replayed the first answer and left the name B. Setting a
+	// name twice is harmless, so only an explicit --idempotency-key is
+	// sent.
+	replay := &cmdutil.Replay{
+		Check: fmt.Sprintf("haij workflows get %s", id),
+		Again: fmt.Sprintf("haij workflows update %s --name %s", id, cmdutil.ShellQuote(in.Name)),
 	}
-
-	wf, err := c.UpdateWorkflow(context.Background(), id, in, idempotencyKey)
+	wf, err := c.UpdateWorkflow(client.WithResponseInfo(context.Background(), &replay.Info), id, in, idempotencyKey)
 	if err != nil {
 		return cmdutil.EmitClientError(err, stdout, stderr, jsonMode, nil)
 	}
@@ -327,10 +341,12 @@ func runUpdate(c *client.Client, profileName string, args []string, stdout, stde
 				{Action: "publish in haij (prints the page)", Cmd: fmt.Sprintf("haij workflows publish %s", wf.ID)},
 			},
 		)
+		replay.Mark(&env)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
 	}
+	replay.Note(stderr)
 	fmt.Fprintf(stdout, "Updated workflow %s — %q\n", wf.ID, wf.Name)
 	return 0
 }
@@ -352,8 +368,11 @@ func runPublish(c *client.Client, profileName string, args []string, stdout, std
 		env := envelope.Failure("missing_workflow_id", "haij workflows publish requires <workflow_id>", nil)
 		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
 	}
-	idempotencyKey := client.IdempotencyKey(profileName, "workflows.publish", []string{id})
-	wf, err := c.PublishWorkflow(context.Background(), id, idempotencyKey)
+	// No Idempotency-Key (#47): a key made from the id alone would replay
+	// an earlier publish after an unpublish. haij answers 403
+	// publish_in_app today, which it never caches, but a publish is a
+	// state change and must reach the server each time.
+	wf, err := c.PublishWorkflow(context.Background(), id, "")
 	if err != nil {
 		var apiErr *client.APIError
 		if errors.As(err, &apiErr) && apiErr.Code == "publish_in_app" {
@@ -498,7 +517,9 @@ func runDispatch(c *client.Client, profileName string, args []string, stdout, st
 		})
 	}
 
-	exec, err := c.RunWorkflow(context.Background(), id, payload, idempotencyKey)
+	// Only a reused --idempotency-key can replay; that is flagged (#47).
+	replay := &cmdutil.Replay{Check: fmt.Sprintf("haij workflows get %s", id)}
+	exec, err := c.RunWorkflow(client.WithResponseInfo(context.Background(), &replay.Info), id, payload, idempotencyKey)
 	if err != nil {
 		return cmdutil.EmitClientError(err, stdout, stderr, jsonMode, nil)
 	}
@@ -511,10 +532,12 @@ func runDispatch(c *client.Client, profileName string, args []string, stdout, st
 				{Action: "fetch workflow", Cmd: fmt.Sprintf("haij workflows get %s", id)},
 			},
 		)
+		replay.Mark(&env)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
 	}
+	replay.Note(stderr)
 	fmt.Fprintf(stdout, "Dispatched workflow %s — execution %s (%s)\n", id, exec.ExecutionID, exec.Status)
 	return 0
 }

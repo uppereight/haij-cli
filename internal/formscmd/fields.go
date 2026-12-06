@@ -190,11 +190,13 @@ func runFieldsAdd(c *client.Client, args []string, stdout, stderr io.Writer, jso
 	// No derived Idempotency-Key: two identical fields (two dividers, two
 	// spacers) are a normal form. Pass --idempotency-key to make a retry
 	// safe.
-	field, err := c.CreateFormField(context.Background(), f.formID, f.in, f.idempotencyKey)
+	// A reused key replays the first add for 24 hours; that is flagged (#47).
+	replay := &cmdutil.Replay{Check: fmt.Sprintf("haij forms fields list --form-id %s", f.formID)}
+	field, err := c.CreateFormField(client.WithResponseInfo(context.Background(), &replay.Info), f.formID, f.in, f.idempotencyKey)
 	if err != nil {
 		return emitFieldErrors(err, stdout, stderr, jsonMode)
 	}
-	return emitField(field, f.formID, fmt.Sprintf("Added %s field %s at position %d", field.Type, field.ID, field.Position), stdout, jsonMode)
+	return emitField(field, f.formID, fmt.Sprintf("Added %s field %s at position %d", field.Type, field.ID, field.Position), replay, stdout, stderr, jsonMode)
 }
 
 func runFieldsUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
@@ -217,7 +219,7 @@ func runFieldsUpdate(c *client.Client, args []string, stdout, stderr io.Writer, 
 	if err != nil {
 		return emitFieldErrors(err, stdout, stderr, jsonMode)
 	}
-	return emitField(field, f.formID, fmt.Sprintf("Updated field %s", field.ID), stdout, jsonMode)
+	return emitField(field, f.formID, fmt.Sprintf("Updated field %s", field.ID), nil, stdout, stderr, jsonMode)
 }
 
 func runFieldsRemove(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
@@ -241,15 +243,17 @@ func runFieldsRemove(c *client.Client, args []string, stdout, stderr io.Writer, 
 	return 0
 }
 
-func emitField(field *client.FormField, formID, summary string, stdout io.Writer, jsonMode bool) int {
+func emitField(field *client.FormField, formID, summary string, replay *cmdutil.Replay, stdout, stderr io.Writer, jsonMode bool) int {
 	if jsonMode {
 		env := envelope.Success(field, summary, []envelope.Breadcrumb{
 			{Action: "list fields", Cmd: fmt.Sprintf("haij forms fields list --form-id %s", formID)},
 		})
+		replay.Mark(&env)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
 	}
+	replay.Note(stderr)
 	fmt.Fprintln(stdout, summary)
 	cfg, _ := json.Marshal(field.Config)
 	fmt.Fprintf(stdout, "id:       %s\ntype:     %s\nlabel:    %s\nrequired: %v\nposition: %d\nconfig:   %s\n",

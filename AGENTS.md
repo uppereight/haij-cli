@@ -39,8 +39,11 @@ Nothing else is gated. There is no dev server.
   `auth`, `link`, `doctor`, `listen`, `trigger`, `mcp`, `completion`). Each exports
   `Run(args, profile, json, stdout, stderr) int` and returns the process exit code.
 - `internal/client/` — the REST client. Every endpoint path is a string literal here.
-- `internal/envelope/` — the `{ok, data, summary, breadcrumbs, error}` JSON envelope
+- `internal/envelope/` — the `{ok, data, meta?, summary, breadcrumbs, error}` JSON envelope
   every `--json` command emits.
+  A list command puts the plain list at `data` and its paging in `meta`
+  through `cmdutil.ListSuccess`, and takes `--legacy-envelope` (the pre-0.13
+  shape) until 0.14 (#41).
 - `internal/profile/` — `~/.config/haij/config.json` profiles and entitlement cache.
 - `internal/mcpserve/`, `internal/mcptools/` — the JSON-RPC stdio server and its
   tool catalogue.

@@ -143,6 +143,7 @@ func takeRequired(args []string, bare bool) ([]string, *bool, string) {
 }
 
 func runFieldsList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	args, legacy := cmdutil.TakeLegacyEnvelope(args, stderr)
 	f := parseFieldArgs(args)
 	if f.formID == "" {
 		return emit(envelope.Failure("missing_form_id", "haij forms fields list requires --form-id <form_id>", nil), stdout, stderr, jsonMode, 2)
@@ -152,11 +153,12 @@ func runFieldsList(c *client.Client, args []string, stdout, stderr io.Writer, js
 		return emitClientError(err, stdout, stderr, jsonMode)
 	}
 	if jsonMode {
-		env := envelope.Success(map[string]any{"data": fields},
+		// Every field in one answer: meta.has_more is always false.
+		env := cmdutil.ListSuccess(fields, false, "",
 			fmt.Sprintf("Form %s has %d field%s", f.formID, len(fields), pluralS(len(fields))),
 			[]envelope.Breadcrumb{
 				{Action: "add a field", Cmd: fmt.Sprintf("haij forms fields add --form-id %s --type short_text --label <label>", f.formID)},
-			})
+			}, legacy, map[string]any{"data": fields})
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0

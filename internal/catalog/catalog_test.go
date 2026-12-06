@@ -515,3 +515,27 @@ func TestCatalogEffects(t *testing.T) {
 		}
 	}
 }
+
+// TestListRowsTakeLegacyEnvelope pins #41: every list command (a row
+// ending in "list", plus search and webhooks deliveries) emits the list
+// at data with meta, and takes --legacy-envelope for the old shape in
+// 0.13; no other row takes it.
+func TestListRowsTakeLegacyEnvelope(t *testing.T) {
+	isList := func(name string) bool {
+		return strings.HasSuffix(name, " list") || name == "haij search" || name == "haij webhooks deliveries"
+	}
+	for _, cmd := range All().Commands {
+		has := false
+		for _, f := range cmd.Flags {
+			if f.Name == "--legacy-envelope" {
+				has = true
+				if f.Type != "bool" {
+					t.Errorf("%s: --legacy-envelope is %q, want bool", cmd.Name, f.Type)
+				}
+			}
+		}
+		if isList(cmd.Name) != has {
+			t.Errorf("%s: list command=%v but takes --legacy-envelope=%v", cmd.Name, isList(cmd.Name), has)
+		}
+	}
+}

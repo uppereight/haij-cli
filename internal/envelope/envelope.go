@@ -37,9 +37,19 @@ type Error struct {
 type Envelope struct {
 	OK          bool         `json:"ok"`
 	Data        interface{}  `json:"data"`
+	Meta        *Meta        `json:"meta,omitempty"`
 	Summary     string       `json:"summary"`
 	Breadcrumbs []Breadcrumb `json:"breadcrumbs"`
 	Error       *Error       `json:"error"`
+}
+
+// Meta is the paging of a list command (#41): data is the plain list,
+// and meta says whether more pages follow and the cursor that reads the
+// next one (null when none). A list that never pages reads has_more
+// false, so one paging loop works for every list command.
+type Meta struct {
+	HasMore    bool    `json:"has_more"`
+	NextCursor *string `json:"next_cursor"`
 }
 
 // Render serializes an Envelope to canonical JSON. The exact key order

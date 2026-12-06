@@ -215,6 +215,7 @@ func stripCommonFlags(args []string, profileFlag string, jsonMode bool) ([]strin
 // runList implements `haij forms list [--limit N] [--cursor X] [--include-archived]`.
 // Spec 30 test #6 (envelope shape) and #18 (cursor pagination).
 func runList(c *client.Client, profileName string, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	args, legacy := cmdutil.TakeLegacyEnvelope(args, stderr)
 	opts := client.ListFormsOptions{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -260,11 +261,9 @@ func runList(c *client.Client, profileName string, args []string, stdout, stderr
 			envelope.Breadcrumb{Action: "create form", Cmd: "haij forms create --title <title>"},
 			envelope.Breadcrumb{Action: "list MCP tools", Cmd: "haij mcp tools --json"},
 		)
-		env := envelope.Success(
-			data,
+		env := cmdutil.ListSuccess(page.Data, page.HasMore, page.NextCursor,
 			fmt.Sprintf("Listed %d form%s", len(page.Data), pluralS(len(page.Data))),
-			crumbs,
-		)
+			crumbs, legacy, data)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0

@@ -113,6 +113,7 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 }
 
 func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	args, legacy := cmdutil.TakeLegacyEnvelope(args, stderr)
 	limit := 0
 	cursor := ""
 	for i := 0; i < len(args); i++ {
@@ -156,11 +157,9 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 		crumbs = append(crumbs,
 			envelope.Breadcrumb{Action: "create workflow", Cmd: "haij workflows create --name <n> --trigger-type form_submission --form-id <id>"},
 		)
-		env := envelope.Success(
-			data,
+		env := cmdutil.ListSuccess(page.Data, page.HasMore, page.NextCursor,
 			fmt.Sprintf("Listed %d workflow%s", len(page.Data), pluralS(len(page.Data))),
-			crumbs,
-		)
+			crumbs, legacy, data)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0

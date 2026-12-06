@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -287,6 +288,55 @@ func TerminalSafeText(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// LegacyEnvelopeEnv is the environment variable that asks every list
+// command for the pre-0.13 JSON shape, like --legacy-envelope does.
+const LegacyEnvelopeEnv = "HAIJ_LEGACY_ENVELOPE"
+
+// TakeLegacyEnvelope removes --legacy-envelope from args and reports
+// whether the old list shape was asked for, by the flag or by
+// HAIJ_LEGACY_ENVELOPE=1. The old shape stays for one release (#41), so
+// asking for it prints a warning on stderr.
+func TakeLegacyEnvelope(args []string, stderr io.Writer) ([]string, bool) {
+	out := make([]string, 0, len(args))
+	legacy := false
+	for _, a := range args {
+		if a == "--legacy-envelope" {
+			legacy = true
+			continue
+		}
+		out = append(out, a)
+	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(LegacyEnvelopeEnv))) {
+	case "1", "true":
+		legacy = true
+	}
+	if legacy {
+		fmt.Fprintln(stderr, "warning: --legacy-envelope / HAIJ_LEGACY_ENVELOPE keeps the old list shape (data.data, data.forms) "+
+			"for haij 0.13 only and goes in 0.14: read the list at .data[] and paging at .meta.has_more / .meta.next_cursor.")
+	}
+	return out, legacy
+}
+
+// ListSuccess is the envelope every list command emits (#41): the items
+// as a plain array at data (never null) and their paging in meta. With
+// legacy it emits legacyData, the shape the command had before 0.13,
+// and no meta.
+func ListSuccess(items any, hasMore bool, nextCursor string, summary string, crumbs []envelope.Breadcrumb, legacy bool, legacyData any) envelope.Envelope {
+	if legacy {
+		return envelope.Success(legacyData, summary, crumbs)
+	}
+	if v := reflect.ValueOf(items); items == nil || (v.Kind() == reflect.Slice && v.IsNil()) {
+		items = []any{}
+	}
+	env := envelope.Success(items, summary, crumbs)
+	meta := &envelope.Meta{HasMore: hasMore}
+	if nextCursor != "" {
+		meta.NextCursor = &nextCursor
+	}
+	env.Meta = meta
+	return env
 }
 
 // FieldErrorLines flattens a 422's details, {"brief": ["can't be

@@ -27,6 +27,8 @@ func Run(args []string, globalProfileFlag string, jsonMode bool, stdout, stderr 
 // RunWith is the testable entry — accepts an httptest-backed factory.
 func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, stderr io.Writer, factory cmdutil.ClientFactory) int {
 	args, globalProfileFlag, jsonMode = cmdutil.StripCommonFlags(args, globalProfileFlag, jsonMode)
+	// Taken out before parseArgs, which would read it as a query word.
+	args, legacy := cmdutil.TakeLegacyEnvelope(args, stderr)
 
 	if len(args) == 0 || cmdutil.WantsHelp(args) {
 		fmt.Fprint(stdout, helpText)
@@ -74,15 +76,13 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 				break
 			}
 		}
-		env := envelope.Success(
-			map[string]any{
+		env := cmdutil.ListSuccess(page.Data, page.HasMore, page.NextCursor,
+			fmt.Sprintf("Found %d hit%s for %q", len(page.Data), pluralS(len(page.Data)), opts.Query),
+			crumbs, legacy, map[string]any{
 				"data":        page.Data,
 				"has_more":    page.HasMore,
 				"next_cursor": page.NextCursor,
-			},
-			fmt.Sprintf("Found %d hit%s for %q", len(page.Data), pluralS(len(page.Data)), opts.Query),
-			crumbs,
-		)
+			})
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0

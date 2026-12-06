@@ -152,7 +152,7 @@ func TestWorkflowsLifecycle(t *testing.T) {
 	if exit != 0 {
 		t.Fatalf("list exit=%d", exit)
 	}
-	rows := env["data"].(map[string]any)["data"].([]any)
+	rows := env["data"].([]any)
 	if len(rows) != 1 {
 		t.Fatalf("expected 1 workflow in list, got %d", len(rows))
 	}

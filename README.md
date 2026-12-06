@@ -10,8 +10,10 @@ public from v0.7.0 (2026-10-12); its history starts there.
 ## Install
 
 ```bash
-# Homebrew: this repository doubles as the tap
+# Homebrew: this repository doubles as the tap. Homebrew 7 loads a formula
+# from a non-official tap only once you trust it.
 brew tap uppereight/haij-cli https://github.com/uppereight/haij-cli
+brew trust --formula uppereight/haij-cli/haij
 brew install haij
 
 # Go

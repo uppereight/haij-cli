@@ -140,3 +140,22 @@ func TestPublishFormToolReturnsLink(t *testing.T) {
 		t.Errorf("no widget_url in the result: %s", text)
 	}
 }
+
+// TestGetFormToolReturnsEmbedToken: haij_get_form passes embed_token
+// through, a draft's included (haij-cli#30).
+func TestGetFormToolReturnsEmbedToken(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"id":"f1","status":"draft","widget_url":null,"embed_token":"draftTok"}}`))
+	}))
+	defer srv.Close()
+	h := newToolCallHandler(client.New(client.Config{BaseURL: srv.URL, Token: "t"}))
+	res, err := h(context.Background(), "haij_get_form", map[string]any{"form_id": "f1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := res.(map[string]any)["content"].([]map[string]any)[0]["text"].(string)
+	if !strings.Contains(text, `"embed_token": "draftTok"`) {
+		t.Errorf("no embed_token in the result: %s", text)
+	}
+}

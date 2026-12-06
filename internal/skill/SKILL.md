@@ -135,10 +135,12 @@ haij forms archive <form_id>
 haij forms restore <form_id>
 ```
 
-A published form's `widget_url` (in `forms get`, `forms list` and `forms publish`)
-is its public link, `https://…/w/<embed token>`; it is null for a draft or an
-archived form. To embed the form on a site, the embed token for
-`<haij-form token="…">` is that link's last path segment. The loader's
+Every form's `embed_token` (in `forms get`, `forms list`, `forms publish` and
+`forms archive`, drafts included) is the value for `<haij-form token="…">` when
+you embed the form on a site: `haij forms get <form_id> --json | jq -r
+'.data.embed_token'`. It is not a secret. A published form's `widget_url` is its
+public link, `https://…/w/<embed token>`; it is null for a draft or an archived
+form. The loader's
 `data-company-key` is not available over the API yet: copy it from the embed
 snippet in haij.
 

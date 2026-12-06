@@ -295,3 +295,26 @@ func TestPublishFormWidgetURL(t *testing.T) {
 		})
 	}
 }
+
+// TestPublishFormBackfillsEmbedToken: from a server older than haij#1399
+// the publication response has neither widget_url nor embed_token, and
+// the follow-up read supplies both (haij-cli#30).
+func TestPublishFormBackfillsEmbedToken(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == "POST" {
+			_, _ = w.Write([]byte(`{"data":{"id":"f1","status":"published"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":{"id":"f1","status":"published","widget_url":"https://x/w/abc","embed_token":"abc"}}`))
+	}))
+	defer srv.Close()
+	c := New(Config{BaseURL: srv.URL, Token: "t"})
+	form, err := c.PublishForm(context.Background(), "f1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if form.EmbedToken != "abc" || form.WidgetURL == nil || *form.WidgetURL != "https://x/w/abc" {
+		t.Errorf("got embed_token=%q widget_url=%v", form.EmbedToken, form.WidgetURL)
+	}
+}

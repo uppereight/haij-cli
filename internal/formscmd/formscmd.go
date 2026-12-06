@@ -743,13 +743,13 @@ func exitForStatus(status int) int {
 // renderFormsTable prints a tab-aligned summary table.
 func renderFormsTable(out io.Writer, forms []client.Form) {
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tSTATUS\tTITLE\tFIELDS\tENTRIES\tUPDATED")
+	fmt.Fprintln(tw, "ID\tSTATUS\tTITLE\tFIELDS\tENTRIES\tUPDATED\tEMBED TOKEN")
 	for _, f := range forms {
 		updated := f.UpdatedAt
 		if t, err := time.Parse(time.RFC3339, f.UpdatedAt); err == nil {
 			updated = t.Format("2006-01-02")
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%s\n", f.ID, f.Status, f.Title, f.FieldsCount, f.EntriesCount, updated)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%s\t%s\n", f.ID, f.Status, f.Title, f.FieldsCount, f.EntriesCount, updated, f.EmbedToken)
 	}
 	_ = tw.Flush()
 }
@@ -766,6 +766,9 @@ func renderFormDetail(out io.Writer, form *client.Form) {
 	}
 	if form.WidgetURL != nil {
 		fmt.Fprintf(out, "link:         %s\n", *form.WidgetURL)
+	}
+	if form.EmbedToken != "" {
+		fmt.Fprintf(out, "embed_token:  %s\n", form.EmbedToken)
 	}
 	fmt.Fprintf(out, "created_at:   %s\n", form.CreatedAt)
 	fmt.Fprintf(out, "updated_at:   %s\n", form.UpdatedAt)

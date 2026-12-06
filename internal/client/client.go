@@ -109,8 +109,12 @@ type Form struct {
 	UpdatedAt    string `json:"updated_at"`
 	// WidgetURL is the public link of a published form
 	// (https://…/w/<embed token>), null for any other status (haij#1372).
-	// The embed token for <haij-form token="…"> is its last path segment.
 	WidgetURL *string `json:"widget_url"`
+	// EmbedToken is the form's public widget token, the value of
+	// <haij-form token="…"> (haij#1399). Every form has one, drafts
+	// included; it is not a secret, since widget_url carries it. Empty
+	// from a server older than haij#1399.
+	EmbedToken string `json:"embed_token"`
 }
 
 // FormPage is the cursor-paginated forms.list response.
@@ -213,10 +217,11 @@ func (c *Client) CreateForm(ctx context.Context, in FormCreateInput, idempotency
 
 // PublishForm flips a draft form to published. Idempotent.
 //
-// The publication response has its own serializer without widget_url,
-// so when it comes back without a link PublishForm reads the form once
-// more for it. The publish has happened either way: if that read fails
-// the form is returned without a link.
+// The publication response carries widget_url and embed_token since
+// haij#1399. A server older than that leaves them out, so when a
+// published form comes back without a link PublishForm reads the form
+// once more for them. The publish has happened either way: if that read
+// fails the form is returned without a link.
 func (c *Client) PublishForm(ctx context.Context, id, idempotencyKey string) (*Form, error) {
 	var wrap struct {
 		Data Form `json:"data"`
@@ -229,6 +234,9 @@ func (c *Client) PublishForm(ctx context.Context, id, idempotencyKey string) (*F
 	if form.WidgetURL == nil && form.Status == "published" {
 		if got, err := c.GetForm(ctx, id); err == nil {
 			form.WidgetURL = got.WidgetURL
+			if form.EmbedToken == "" {
+				form.EmbedToken = got.EmbedToken
+			}
 		}
 	}
 	return form, nil

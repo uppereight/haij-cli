@@ -221,7 +221,7 @@ var catalog = []Command{
 		Flags: []Flag{
 			{Name: "--title", Type: "string", Required: true},
 			{Name: "--description", Type: "string"},
-			{Name: "--display-mode", Type: "string"},
+			{Name: "--display-mode", Type: "enum", Values: []string{"all_on_page", "one_per_page", "hybrid"}},
 			{Name: "--idempotency-key", Type: "string"},
 			{Name: "--no-idempotency", Type: "bool"},
 			profileFlag,

@@ -379,6 +379,11 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 		)
 		return emit(env, stdout, stderr, jsonMode, 2)
 	}
+	if in.DisplayMode != "" {
+		if code := checkDisplayMode(in.DisplayMode, stdout, stderr, jsonMode); code != 0 {
+			return code
+		}
+	}
 
 	// Auto-generate Idempotency-Key unless explicitly disabled (#22): a
 	// rerun within 24 hours returns the first form instead of a second
@@ -626,6 +631,11 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 	if in.Title == nil && in.Description == nil && in.DisplayMode == nil {
 		return emit(envelope.Failure("nothing_to_update", "haij forms update needs --title, --description or --display-mode", nil), stdout, stderr, jsonMode, 2)
 	}
+	if in.DisplayMode != nil {
+		if code := checkDisplayMode(*in.DisplayMode, stdout, stderr, jsonMode); code != 0 {
+			return code
+		}
+	}
 	form, err := c.UpdateForm(context.Background(), id, in)
 	if err != nil {
 		return emitFieldErrors(err, stdout, stderr, jsonMode)
@@ -770,6 +780,25 @@ func exitForStatus(status int) int {
 	default:
 		return 1
 	}
+}
+
+// displayModes are the values haij takes for a form's display_mode
+// (FormCreateRequest / FormUpdateRequest in its openapi.yaml), the same
+// list the catalogue gives --display-mode on create and update (#50).
+var displayModes = []string{"all_on_page", "one_per_page", "hybrid"}
+
+// checkDisplayMode refuses a --display-mode haij does not take, before
+// anything is sent; 0 means it is one of displayModes.
+func checkDisplayMode(mode string, stdout, stderr io.Writer, jsonMode bool) int {
+	for _, m := range displayModes {
+		if mode == m {
+			return 0
+		}
+	}
+	env := envelope.Failure("validation_failed",
+		fmt.Sprintf("--display-mode=%q is not one of %s", mode, strings.Join(displayModes, ", ")),
+		[]map[string]string{{"field": "display_mode", "message": "must be one of " + strings.Join(displayModes, ", ")}})
+	return emit(env, stdout, stderr, jsonMode, 2)
 }
 
 // renderFormsTable prints a tab-aligned summary table.

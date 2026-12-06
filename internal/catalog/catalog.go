@@ -164,6 +164,13 @@ var catalog = []Command{
 		Idempotent: true,
 	},
 	{
+		Name:       "haij auth entitlements",
+		Flags:      []Flag{profileFlag, jsonFlag},
+		Summary:    "Ask haij, live, whether the company may use the CLI and MCP and why (plan_entitled, admin_granted or plan_not_entitled), with the upgrade link.",
+		Effect:     EffectRead,
+		Idempotent: true,
+	},
+	{
 		Name:       "haij auth logout",
 		Flags:      []Flag{profileFlag, jsonFlag},
 		Summary:    "Clear the active profile's token (preserves the rest of the config).",
@@ -795,6 +802,14 @@ var catalog = []Command{
 			jsonFlag,
 		},
 		Summary:    "Move an archived form back to draft (inverse of `haij forms archive`). --no-idempotency is still accepted and changes nothing.",
+		Effect:     EffectWrite,
+		Idempotent: true,
+		Args:       []Arg{{Name: "id", Required: true}},
+	},
+	{
+		Name:       "haij forms unpublish",
+		Flags:      []Flag{{Name: "--id", Type: "string"}, profileFlag, jsonFlag},
+		Summary:    "Move a published form back to draft (inverse of `haij forms publish`); its public link stops answering. Every run reaches haij (no Idempotency-Key).",
 		Effect:     EffectWrite,
 		Idempotent: true,
 		Args:       []Arg{{Name: "id", Required: true}},

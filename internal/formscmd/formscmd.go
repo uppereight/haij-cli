@@ -90,6 +90,10 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 		run = func(c *client.Client, name string) int {
 			return runRestore(c, name, args[1:], stdout, stderr, jsonMode)
 		}
+	case "unpublish":
+		run = func(c *client.Client, name string) int {
+			return runUnpublish(c, args[1:], stdout, stderr, jsonMode)
+		}
 	case "update":
 		run = func(c *client.Client, _ string) int { return runUpdate(c, args[1:], stdout, stderr, jsonMode) }
 	case "fields":
@@ -567,6 +571,36 @@ func runRestore(c *client.Client, profileName string, args []string, stdout, std
 	return 0
 }
 
+// runUnpublish implements `haij forms unpublish <id>` (#52): DELETE on the
+// publication resource moves a published form back to draft and its
+// public link stops answering. No Idempotency-Key (#47): every run
+// reaches haij, and the status printed is the one haij answered.
+func runUnpublish(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	id, _ := parseTransitionArgs(args)
+	if id == "" {
+		return emit(envelope.Failure("missing_form_id", "haij forms unpublish requires <form_id>", nil), stdout, stderr, jsonMode, 2)
+	}
+	form, err := c.UnpublishForm(context.Background(), id)
+	if err != nil {
+		return emitClientError(err, stdout, stderr, jsonMode)
+	}
+	summary := fmt.Sprintf("Form %s is %s; its public link no longer answers", form.ID, form.Status)
+	if form.Status == "published" {
+		summary = fmt.Sprintf("Form %s is still published", form.ID)
+	}
+	if jsonMode {
+		env := envelope.Success(form, summary, []envelope.Breadcrumb{
+			{Action: "view form", Cmd: fmt.Sprintf("haij forms get %s", form.ID)},
+			{Action: "publish again", Cmd: fmt.Sprintf("haij forms publish %s", form.ID)},
+		})
+		b, _ := envelope.Render(env)
+		fmt.Fprintln(stdout, string(b))
+		return 0
+	}
+	fmt.Fprintf(stdout, "Unpublished form %s (status=%s)\n", form.ID, form.Status)
+	return 0
+}
+
 // parseTransitionArgs extracts <id> and --idempotency-key from publish /
 // archive / restore argument lists. --no-idempotency is still accepted
 // and changes nothing: these commands derive no key since #47.
@@ -858,6 +892,7 @@ Subcommands:
   publish   Flip a draft form to published and print its public link
   archive   Move a form to archived state
   restore   Move an archived form back to draft
+  unpublish Move a published form back to draft; its public link stops answering
   update    Change a form's --title, --description or --display-mode
   fields    List, add, update and remove a form's fields (haij forms fields --help)
 

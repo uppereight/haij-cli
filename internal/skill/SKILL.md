@@ -90,6 +90,10 @@ haij auth login --api-key haij_xxx --profile prod
 # and the tenant comes from the server)
 haij auth whoami --json
 
+# Ask haij, live, whether the company may use the CLI and MCP and why
+# (data.reason: plan_entitled, admin_granted or plan_not_entitled)
+haij auth entitlements --json
+
 # Drop the active profile's token (config preserved)
 haij auth logout
 ```
@@ -137,6 +141,9 @@ haij forms update <form_id> --title "Lead capture 2026" --display-mode one_per_p
 
 # Move from draft to published; prints the public link (data.widget_url)
 haij forms publish <form_id>
+
+# Back to draft: the public link stops answering
+haij forms unpublish <form_id>
 
 # Archive a published form, and move it back to draft
 haij forms archive <form_id>

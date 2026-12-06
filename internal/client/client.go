@@ -269,6 +269,21 @@ func (c *Client) RestoreForm(ctx context.Context, id, idempotencyKey string) (*F
 	return &wrap.Data, nil
 }
 
+// UnpublishForm moves a published form back to draft (DELETE on the
+// publication resource): its public link stops answering. A form that is
+// not published comes back unchanged. No Idempotency-Key: haij never
+// caches a DELETE, and an unpublish is a state change (#47, #52).
+func (c *Client) UnpublishForm(ctx context.Context, id string) (*Form, error) {
+	var wrap struct {
+		Data Form `json:"data"`
+	}
+	err := c.do(ctx, "DELETE", "/api/v1/forms/"+url.PathEscape(id)+"/publication", nil, nil, "", &wrap)
+	if err != nil {
+		return nil, err
+	}
+	return &wrap.Data, nil
+}
+
 // FormUpdateInput is the PATCH /forms/:id body. A nil field is left
 // alone. Status changes go through publish/archive/restore instead.
 type FormUpdateInput struct {

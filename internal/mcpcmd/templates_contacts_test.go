@@ -370,3 +370,28 @@ func TestContactFilterAndCountTools(t *testing.T) {
 		t.Errorf("preview query = %q", req.Query)
 	}
 }
+
+// TestCreateTemplateToolUseCompanyLayout pins #62 in the MCP tool: absent
+// sends nothing; a boolean is sent as given and changes the key.
+func TestCreateTemplateToolUseCompanyLayout(t *testing.T) {
+	h, seen := handlerAgainst(t, 202, tplDraft)
+	for _, extra := range []map[string]any{{}, {"use_company_layout": false}, {"use_company_layout": true}} {
+		args := map[string]any{"name": "Spring", "brief": "Announce spring"}
+		for k, v := range extra {
+			args[k] = v
+		}
+		if _, err := h(context.Background(), "haij_create_template", args); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := seen()
+	if _, sent := r[0].Body["email_template"]["use_company_layout"]; sent {
+		t.Errorf("absent sent use_company_layout: %v", r[0].Body)
+	}
+	if r[1].Body["email_template"]["use_company_layout"] != false || r[2].Body["email_template"]["use_company_layout"] != true {
+		t.Errorf("bodies = %v / %v", r[1].Body, r[2].Body)
+	}
+	if r[0].Key == r[1].Key || r[1].Key == r[2].Key || r[0].Key == r[2].Key {
+		t.Errorf("keys did not follow use_company_layout: %q %q %q", r[0].Key, r[1].Key, r[2].Key)
+	}
+}

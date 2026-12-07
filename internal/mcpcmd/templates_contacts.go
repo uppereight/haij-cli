@@ -63,26 +63,34 @@ func handleCreateTemplate(ctx context.Context, c *client.Client, args map[string
 	in.Brief, _ = args["brief"].(string)
 	in.Category, _ = args["category"].(string)
 	in.Locale, _ = args["locale"].(string)
+	in.FormID, _ = args["form_id"].(string)
+	in.Rating, _ = args["rating"].(bool)
 	if in.Name == "" {
 		return nil, requiredArg("name")
 	}
 	if in.Brief == "" {
 		return nil, requiredArg("brief")
 	}
-	key := client.IdempotencyKey("mcp", "templates.create",
-		[]string{"--name=" + in.Name, "--brief=" + in.Brief, "--category=" + in.Category, "--locale=" + in.Locale})
+	keyArgs := []string{"--name=" + in.Name, "--brief=" + in.Brief, "--category=" + in.Category, "--locale=" + in.Locale}
+	// Only when set, so a create without them keeps the key it had
+	// before form_id and rating existed (haij#2578).
+	if in.FormID != "" {
+		keyArgs = append(keyArgs, "--form-id="+in.FormID)
+	}
+	if in.Rating {
+		keyArgs = append(keyArgs, "--rating")
+	}
+	key := client.IdempotencyKey("mcp", "templates.create", keyArgs)
 	var info client.ResponseInfo
-	t, err := c.CreateEmailTemplate(client.WithResponseInfo(ctx, &info), in, key)
+	t, created, err := c.CreateEmailTemplate(client.WithResponseInfo(ctx, &info), in, key)
 	if err != nil {
 		return nil, wrapAPIError(err)
 	}
-	// A repeat returns the first draft, flagged as a replay (#47); once it
-	// has finished generating, its blocks are checked like
+	// warnings says why a requested Rating block will not be built; a
+	// repeat returns the first draft, flagged as a replay (#47), and once
+	// it has finished generating its blocks are checked like
 	// haij_get_template checks them.
-	if templatecheck.Finished(t) {
-		return writeResult(templatecheck.ViewOf(t), &info), nil
-	}
-	return writeResult(t, &info), nil
+	return writeResult(templatecheck.CreateView(t, created), &info), nil
 }
 
 func handleListContacts(ctx context.Context, c *client.Client, args map[string]any) (any, error) {

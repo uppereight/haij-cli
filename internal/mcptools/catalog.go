@@ -355,7 +355,7 @@ var tools = []Tool{
 		Name:        "haij_create_template",
 		Title:       "Create email template from a brief",
 		Annotations: Annotations{Title: "Create email template from a brief", IdempotentHint: true, OpenWorldHint: true},
-		Description: "Creates a draft email template from a brief and queues its AI generation, which uses the company's AI credits (at most 5 per minute). Answers with the draft at generation.status pending: poll haij_get_template until completed, then read its warnings. A repeat with the same arguments returns the same draft. It never publishes or sends: a person publishes the template in haij.",
+		Description: "Creates a draft email template from a brief and queues its AI generation, which uses the company's AI credits (at most 5 per minute). form_id links one of the company's forms; rating: true asks for a Rating block linked to it. Answers with the draft at generation.status pending and warnings: {code, message} when the Rating block will not be built (rating_without_form, rating_not_on_plan or form_without_rating_field; the draft is made without it). Poll haij_get_template until completed, then read its block warnings. A repeat with the same arguments returns the same draft. It never publishes or sends: a person publishes the template in haij.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["name", "brief"],
@@ -363,7 +363,9 @@ var tools = []Tool{
 				"name":     {"type": "string", "description": "Template name, in the authoring locale."},
 				"brief":    {"type": "string", "description": "What the email should say."},
 				"category": {"type": "string", "enum": ["marketing", "transactional", "notification"]},
-				"locale":   {"type": "string", "description": "Authoring locale; defaults to the company's."}
+				"locale":   {"type": "string", "description": "Authoring locale; defaults to the company's."},
+				"form_id":  {"type": "string", "format": "uuid", "description": "One of the company's forms (haij_list_forms); links the template to it. An id that is not one is validation_failed."},
+				"rating":   {"type": "boolean", "description": "Ask for a Rating block linked to form_id, built from the form's Rating field. When haij cannot build it, the draft is made without it and warnings says why."}
 			},
 			"additionalProperties": false
 		}`),

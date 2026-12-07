@@ -436,10 +436,12 @@ func TestTemplatesBlockWarnings(t *testing.T) {
 		t.Errorf("create --wait (human) exit=%d stderr:\n%s", exit, errOut)
 	}
 
-	// create without --wait has no generated blocks to judge: no warnings key.
+	// create without --wait has no generated blocks to judge: its blocks
+	// are not checked, and warnings is the create's own (none asked for
+	// here), an empty array as haij answers it (haij#2578).
 	_, out, _ = run(t, srv, "create", "--name", "Spring launch", "--brief", "Announce spring", "--json")
-	if _, has := envelopeOf(t, out)["data"].(map[string]any)["warnings"]; has {
-		t.Errorf("create without --wait reports warnings: %s", out)
+	if got, has := envelopeOf(t, out)["data"].(map[string]any)["warnings"].([]any); !has || len(got) != 0 {
+		t.Errorf("create without --wait: warnings = %v (present=%v)\n%s", got, has, out)
 	}
 
 	// A repeat create returns the first draft; once it has finished
@@ -586,5 +588,95 @@ func TestTemplatesPreviewTerminalSafe(t *testing.T) {
 	_, out, _ := run(t, srv, "preview", tplID, "--contact", "c-1", "--json")
 	if !strings.Contains(out, `\u001b`) {
 		t.Errorf("--json lost the server's text: %s", out)
+	}
+}
+
+// TestTemplatesCreateFormAndRating pins haij#2578: --form-id and --rating
+// reach the request body and the derived key, a create without them keeps
+// the key it always had, and the 202's warnings land in data.warnings (no
+// block_id), survive --wait, and reach a person on stderr.
+func TestTemplatesCreateFormAndRating(t *testing.T) {
+	const formID = "019634f2-6c1a-7000-8000-000000000000"
+	const warn = `"warnings":[{"code":"rating_not_on_plan","message":"The plan does not include the Rating block. The draft has no Rating block."}]`
+	var mu sync.Mutex
+	var bodies []map[string]map[string]any
+	var keys []string
+	postBody := strings.TrimSuffix(detail("draft", "pending"), "}") + "," + warn + "}"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/email_templates":
+			body := map[string]map[string]any{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			bodies = append(bodies, body)
+			keys = append(keys, r.Header.Get("Idempotency-Key"))
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(postBody))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/email_templates/"+tplID:
+			_, _ = w.Write([]byte(detail("draft", "completed")))
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer srv.Close()
+	configHome(t)
+	old := pollInterval
+	pollInterval = time.Millisecond
+	defer func() { pollInterval = old }()
+
+	exit, out, errOut := run(t, srv, "create", "--name", "n", "--brief", "b", "--form-id", formID, "--rating", "--json")
+	if exit != 0 {
+		t.Fatalf("create exit=%d stderr=%s", exit, errOut)
+	}
+	if got := bodies[0]["email_template"]; got["form_id"] != formID || got["rating"] != true {
+		t.Errorf("request body = %v", bodies[0])
+	}
+	env := envelopeOf(t, out)
+	ws, _ := env["data"].(map[string]any)["warnings"].([]any)
+	if len(ws) != 1 {
+		t.Fatalf("data.warnings = %v", env["data"])
+	}
+	w0 := ws[0].(map[string]any)
+	if w0["code"] != "rating_not_on_plan" || w0["message"] == "" {
+		t.Errorf("warning = %v", w0)
+	}
+	if _, has := w0["block_id"]; has {
+		t.Errorf("a create warning names no block: %v", w0)
+	}
+	if !strings.Contains(env["summary"].(string), "1 warning: see data.warnings") {
+		t.Errorf("summary = %q", env["summary"])
+	}
+
+	// The key follows form and rating; without them it is the one a
+	// create had before they existed.
+	run(t, srv, "create", "--name", "n", "--brief", "b", "--form-id="+formID, "--json")
+	run(t, srv, "create", "--name", "n", "--brief", "b", "--json")
+	if keys[0] == keys[1] || keys[1] == keys[2] || keys[0] == keys[2] {
+		t.Errorf("keys did not follow --form-id/--rating: %q", keys)
+	}
+	if want := client.IdempotencyKey("default", "templates.create", []string{"--name=n", "--brief=b"}); keys[2] != want {
+		t.Errorf("plain create key = %q, want the pre-#57 key %q", keys[2], want)
+	}
+	if got := bodies[2]["email_template"]; got["form_id"] != nil || got["rating"] != nil {
+		t.Errorf("a create without them sent form_id/rating: %v", got)
+	}
+
+	// --wait: haij's get never repeats the create's warnings; they carry over.
+	exit, out, errOut = run(t, srv, "create", "--name", "n", "--brief", "b", "--form-id", formID, "--rating", "--wait", "--json")
+	if exit != 0 {
+		t.Fatalf("create --wait exit=%d stderr=%s", exit, errOut)
+	}
+	ws, _ = envelopeOf(t, out)["data"].(map[string]any)["warnings"].([]any)
+	if len(ws) != 1 || ws[0].(map[string]any)["code"] != "rating_not_on_plan" {
+		t.Errorf("create --wait warnings = %v", ws)
+	}
+
+	// A person sees it as a warning: line on stderr, not on stdout.
+	exit, out, errOut = run(t, srv, "create", "--name", "n", "--brief", "b", "--form-id", formID, "--rating")
+	if exit != 0 || !strings.Contains(errOut, "warning: The plan does not include the Rating block.") || strings.Contains(out, "warning:") {
+		t.Errorf("human create exit=%d stdout=%s stderr=%s", exit, out, errOut)
 	}
 }

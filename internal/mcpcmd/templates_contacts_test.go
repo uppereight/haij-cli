@@ -113,8 +113,8 @@ func TestCreateTemplateTool(t *testing.T) {
 	if reqs[0].Key == "" || reqs[0].Key != reqs[1].Key {
 		t.Errorf("keys = %q, %q; want equal and non-empty", reqs[0].Key, reqs[1].Key)
 	}
-	sc := res.(map[string]any)["structuredContent"].(*client.EmailTemplate)
-	if sc.Generation == nil || sc.Generation.Status != "pending" {
+	sc := res.(map[string]any)["structuredContent"].(templatecheck.View)
+	if sc.Generation == nil || sc.Generation.Status != "pending" || sc.Warnings == nil || len(sc.Warnings) != 0 {
 		t.Errorf("structuredContent = %+v", sc)
 	}
 
@@ -290,14 +290,50 @@ func TestTemplateToolsWarnings(t *testing.T) {
 		t.Errorf("finished create warnings = %v (present=%v)", got, has)
 	}
 
-	// A pending draft has no blocks to judge: no warnings key.
+	// A pending draft has no blocks to judge: warnings is the create's
+	// own, an empty array when none was raised (haij#2578).
 	h, _ = handlerAgainst(t, 202, tplDraft)
 	res, err = h(context.Background(), "haij_create_template", map[string]any{"name": "Spring", "brief": "Announce spring"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, has := warningsOf(t, res); has {
-		t.Errorf("pending create has warnings: %v", got)
+	if got, has := warningsOf(t, res); !has || len(got) != 0 {
+		t.Errorf("pending create warnings = %v (present=%v)", got, has)
+	}
+}
+
+// TestCreateTemplateToolFormAndRating pins haij#2578 in the MCP tool:
+// form_id and rating reach the body and the key, and the 202's warnings
+// come back as warnings with no block_id.
+func TestCreateTemplateToolFormAndRating(t *testing.T) {
+	body := strings.TrimSuffix(tplDraft, "}") +
+		`,"warnings":[{"code":"form_without_rating_field","message":"The form has no Rating field."}]}`
+	h, seen := handlerAgainst(t, 202, body)
+	base := map[string]any{"name": "Spring", "brief": "Announce spring"}
+	with := map[string]any{"name": "Spring", "brief": "Announce spring", "form_id": "f1", "rating": true}
+	res, err := h(context.Background(), "haij_create_template", with)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h(context.Background(), "haij_create_template", base); err != nil {
+		t.Fatal(err)
+	}
+	reqs := seen()
+	if b := reqs[0].Body["email_template"]; b["form_id"] != "f1" || b["rating"] != true {
+		t.Errorf("body = %v", reqs[0].Body)
+	}
+	if b := reqs[1].Body["email_template"]; b["form_id"] != nil || b["rating"] != nil {
+		t.Errorf("a create without them sent form_id/rating: %v", reqs[1].Body)
+	}
+	if reqs[0].Key == reqs[1].Key {
+		t.Error("form_id/rating did not change the Idempotency-Key")
+	}
+	got, has := warningsOf(t, res)
+	if !has || len(got) != 1 || got[0]["code"] != "form_without_rating_field" {
+		t.Fatalf("warnings = %v (present=%v)", got, has)
+	}
+	if _, named := got[0]["block_id"]; named {
+		t.Errorf("a create warning names no block: %v", got[0])
 	}
 }
 

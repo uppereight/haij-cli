@@ -6,7 +6,7 @@
 //	haij templates list    [--status S] [--category C] [--limit N] [--cursor X] [--json]
 //	haij templates get <id>                                [--json]
 //	haij templates preview <id> [--locale L] [--contact C] [--text] [--json]
-//	haij templates create --name <n> --brief <b> [--category C] [--locale L]
+//	haij templates create --name <n> --brief <b> [--category C] [--locale L] [--form-id F] [--rating]
 //	                      [--idempotency-key K] [--wait] [--timeout D] [--json]
 //
 // The API never publishes, sends, updates or deletes a template: create
@@ -300,6 +300,16 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 		case strings.HasPrefix(a, "--locale="):
 			in.Locale = strings.TrimPrefix(a, "--locale=")
 			rawArgs = append(rawArgs, a)
+		case a == "--form-id" && i+1 < len(args):
+			in.FormID = args[i+1]
+			rawArgs = append(rawArgs, "--form-id="+args[i+1])
+			i++
+		case strings.HasPrefix(a, "--form-id="):
+			in.FormID = strings.TrimPrefix(a, "--form-id=")
+			rawArgs = append(rawArgs, a)
+		case a == "--rating":
+			in.Rating = true
+			rawArgs = append(rawArgs, a)
 		case a == "--idempotency-key" && i+1 < len(args):
 			idempotencyKey = args[i+1]
 			i++
@@ -334,8 +344,8 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	}
 
 	// Always keyed: a repeat of the same create (same profile, name,
-	// brief, category, locale) returns the first draft and charges no
-	// AI credits.
+	// brief, category, locale, form and rating) returns the first draft
+	// and charges no AI credits.
 	if idempotencyKey == "" {
 		idempotencyKey = client.IdempotencyKey(profileName, "templates.create", rawArgs)
 	}
@@ -343,28 +353,28 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	// A replay is flagged (#47): the draft it names may since have been
 	// deleted.
 	replay := &cmdutil.Replay{}
-	t, err := c.CreateEmailTemplate(client.WithResponseInfo(context.Background(), &replay.Info), in, idempotencyKey)
+	t, created, err := c.CreateEmailTemplate(client.WithResponseInfo(context.Background(), &replay.Info), in, idempotencyKey)
 	if err != nil {
 		return emitError(err, stdout, stderr, jsonMode)
 	}
 	replay.Check = fmt.Sprintf("haij templates get %s", t.ID)
 
 	if wait {
-		return waitForGeneration(c, t, replay, timeout, stdout, stderr, jsonMode)
+		return waitForGeneration(c, t, created, replay, timeout, stdout, stderr, jsonMode)
 	}
 
+	// data.warnings carries haij's create warnings (why a --rating block
+	// will not be built, haij#2578) and, when a repeat create returns a
+	// draft that has finished generating, its blocks checked like `get`
+	// checks them.
+	view := templatecheck.CreateView(t, created)
+	warnings := view.Warnings
 	summary := fmt.Sprintf("Draft template %s created; generation queued. Publish it in haij once generation.status is completed.", t.ID)
-	// A repeat create returns the first draft, which may have finished
-	// generating: then its blocks are checked like `get` checks them.
-	var data any = t
-	var warnings []templatecheck.Warning
 	if templatecheck.Finished(t) {
-		view := templatecheck.ViewOf(t)
-		data, warnings = view, view.Warnings
-		summary = fmt.Sprintf("Draft template %s is generated. Review and publish it in haij.", t.ID) + templatecheck.Summary(warnings)
+		summary = fmt.Sprintf("Draft template %s is generated. Review and publish it in haij.", t.ID)
 	}
 	if jsonMode {
-		env := envelope.Success(data, summary, []envelope.Breadcrumb{
+		env := envelope.Success(view, summary+templatecheck.Summary(warnings), []envelope.Breadcrumb{
 			{Action: "check generation", Cmd: fmt.Sprintf("haij templates get %s", t.ID)},
 			{Action: "preview", Cmd: fmt.Sprintf("haij templates preview %s", t.ID)},
 		})
@@ -383,15 +393,15 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 // waitForGeneration polls the template until its AI generation leaves
 // pending/running or the timeout passes. Completed exits 0; failed and
 // timed out exit 1 with the template as it last read.
-func waitForGeneration(c *client.Client, t *client.EmailTemplate, replay *cmdutil.Replay, timeout time.Duration, stdout, stderr io.Writer, jsonMode bool) int {
+func waitForGeneration(c *client.Client, t *client.EmailTemplate, created []client.EmailTemplateCreateWarning, replay *cmdutil.Replay, timeout time.Duration, stdout, stderr io.Writer, jsonMode bool) int {
 	deadline := time.Now().Add(timeout)
 	for inProgress(generationStatus(t)) {
 		if !time.Now().Before(deadline) {
 			env := envelope.Failure("generation_pending",
 				fmt.Sprintf("Template %s is still generating after %s; check again with haij templates get %s", t.ID, timeout, t.ID),
-				map[string]any{"id": t.ID, "generation": map[string]string{"status": generationStatus(t)}})
+				failureDetails(t, generationStatus(t), created))
 			env.Breadcrumbs = []envelope.Breadcrumb{{Action: "check generation", Cmd: fmt.Sprintf("haij templates get %s", t.ID)}}
-			return cmdutil.Emit(env, stdout, stderr, jsonMode, 1)
+			return emitWithCreateWarnings(env, created, stdout, stderr, jsonMode)
 		}
 		time.Sleep(pollInterval)
 		next, err := c.GetEmailTemplate(context.Background(), t.ID)
@@ -404,14 +414,14 @@ func waitForGeneration(c *client.Client, t *client.EmailTemplate, replay *cmduti
 	if status := generationStatus(t); status != "completed" {
 		env := envelope.Failure("generation_failed",
 			fmt.Sprintf("AI generation for template %s ended %s; retry it from the template in haij", t.ID, status),
-			map[string]any{"id": t.ID, "generation": map[string]string{"status": status}})
+			failureDetails(t, status, created))
 		env.Breadcrumbs = []envelope.Breadcrumb{{Action: "inspect template", Cmd: fmt.Sprintf("haij templates get %s", t.ID)}}
-		return cmdutil.Emit(env, stdout, stderr, jsonMode, 1)
+		return emitWithCreateWarnings(env, created, stdout, stderr, jsonMode)
 	}
 
 	// A finished draft can still hold placeholders; they are warnings, not
 	// a failure, so the exit code stays 0.
-	view := templatecheck.ViewOf(t)
+	view := templatecheck.CreateView(t, created)
 	summary := fmt.Sprintf("Draft template %s is generated. Review and publish it in haij.", t.ID)
 	if jsonMode {
 		env := envelope.Success(view, summary+templatecheck.Summary(view.Warnings), []envelope.Breadcrumb{
@@ -427,6 +437,27 @@ func waitForGeneration(c *client.Client, t *client.EmailTemplate, replay *cmduti
 	fmt.Fprintf(stdout, "Preview it with: haij templates preview %s\n", t.ID)
 	templatecheck.Print(stderr, view.Warnings)
 	return 0
+}
+
+// failureDetails is the error.details of a --wait that did not end
+// completed. haij answers the create's warnings with the 202 only, and
+// `templates get` never shows them, so they ride along here when there
+// are any.
+func failureDetails(t *client.EmailTemplate, status string, created []client.EmailTemplateCreateWarning) map[string]any {
+	details := map[string]any{"id": t.ID, "generation": map[string]string{"status": status}}
+	if len(created) > 0 {
+		details["warnings"] = created
+	}
+	return details
+}
+
+// emitWithCreateWarnings emits a --wait failure (exit 1); a person also
+// sees the create's warnings as warning: lines on stderr.
+func emitWithCreateWarnings(env envelope.Envelope, created []client.EmailTemplateCreateWarning, stdout, stderr io.Writer, jsonMode bool) int {
+	if !jsonMode {
+		templatecheck.Print(stderr, templatecheck.CreateView(nil, created).Warnings)
+	}
+	return cmdutil.Emit(env, stdout, stderr, jsonMode, 1)
 }
 
 // emitError is cmdutil.EmitClientError with what to do next for the
@@ -572,7 +603,9 @@ Subcommands:
   preview   Render one locale (--locale, default the template's own); --text for plain text;
             --contact <id> renders the contact.* and company.* tags for that contact, as a
             campaign would (needs the contacts scope)
-  create    Create a draft from a brief and queue its AI generation (--wait to poll until done)
+  create    Create a draft from a brief and queue its AI generation (--wait to poll until done);
+            --form-id <id> links one of your forms, --rating asks for a Rating block linked to
+            it (a warning says when haij cannot build one)
 
 The API never publishes or sends a template: a person publishes it in haij.
 `

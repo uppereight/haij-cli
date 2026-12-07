@@ -285,12 +285,11 @@ The MCP tool `haij_create_template` takes `form_id` and `rating` the same way.
 the template. Leave it out for haij's default: `true` when the workspace has a
 layout (`haij env pull --json` → `data.email_layout_exists`), otherwise left
 unset (an ordinary template then reads `false`). `false` keeps the layout off.
-The API has no template update, so this is chosen at create time; changing it
-later is done in haij. `haij_create_template` takes `use_company_layout`
-(boolean) the same way.
+`templates update` changes it later while the template is a draft.
+`haij_create_template` takes `use_company_layout` (boolean) the same way.
 
-The API never publishes, sends, edits or deletes a template: a person
-publishes it in haij. `use_company_layout` is the effective value (a template
+The API never publishes, sends or deletes a template: a person publishes it
+in haij. It edits drafts only (below). `use_company_layout` is the effective value (a template
 that never set it takes its kind's default; an ordinary one reads `false`) and
 `design` is the template's own style config (colours, font, widths, button,
 per-zone styles, UTM tracking); a blank value follows the workspace brand. Once
@@ -315,8 +314,68 @@ checked too, each entry `{block_id, block_type, locale?, code, message}`:
 `link_url` is `#`; `locale` names the slot), `rating_without_form` (a Rating
 with no `form_id`: its options link to `#`) and `form_cta_without_form` (a
 Form CTA with no `form_id`: it renders nothing). A warning is not a failure
-and the exit code stays 0, but fix them in haij before the template is
-published and sent: the API cannot edit a template.
+and the exit code stays 0, but fix them before the template is published and
+sent: on a draft with `templates blocks update` (below), otherwise in haij.
+
+### Editing a draft template
+
+```bash
+haij templates update <id> --subject "God jul" --locale sv --json
+haij templates update <id> --design '{"accent_color":"#0e1018","font_family":null}'
+haij templates update <id> --use-company-layout false --form-id ""   # "" unlinks the form
+haij templates blocks add <id> --zone body --type button --position 2 \
+  --content '{"label":"Shop now","url":"https://example.com/shop"}' --json
+haij templates blocks add <id> --zone body --type text --body-html '<p>Hi {{contact.first_name|there}}</p>'
+haij templates blocks update <id> <block_id> --locale sv --content '{"label":"Handla nu"}'
+haij templates blocks move <id> <block_id> --position 0
+haij templates blocks remove <id> <block_id>    # with any blocks inside it
+haij templates locales add <id> de --json        # copies the main language into de
+```
+
+**Only a draft is edited.** A published, archived or starter template answers
+`invalid_state` (422, exit 1): publish, archive and edit those in haij. A
+template the AI is still writing (`generation.status` `pending` or `running`)
+answers `generation_in_progress` (409, exit 1): retry after the `Retry-After`
+seconds (`haij templates create --wait` waits for it). Every other refusal is
+`validation_failed` with `error.details` per field (a person sees one line
+each), and a refusal changes nothing.
+
+- `update` changes only what you pass. `--name` and `--subject` are written
+  in `--locale` (default: the template's main language; it must be one of its
+  `locales`, so add a language first). A blank name is refused. `--design` is
+  merged into `design`: a key sent replaces the stored one, `null` removes it
+  (it then follows the workspace brand), and a `design` read with `get` can be
+  sent back whole; an unknown key or a value out of range is refused with its
+  path, e.g. `design.zones.body.background_color`.
+- `blocks add` puts a top-level block in `--zone` (`header`, `body`,
+  `footer`), last or at `--position` (0 is first; past the end, last). Its
+  `--type` is one of `text`, `heading`, `button`, `image`, `divider`,
+  `spacer`, `columns`, `merge_field`, `social_links`, `form_cta`, `rating`,
+  `dynamic_content` (Rating and Dynamic content need a plan that includes
+  them: 403). A block inside Columns or Dynamic content, and an uploaded
+  image, are made in haij; over the API an Image takes `content.src` or
+  `content.source: "company_logo"`. Two identical adds make two blocks: pass
+  the same `--idempotency-key` to make a retry safe.
+- `blocks update` merges `--content` and `--style` into the block's copy in
+  `--locale` (`null` removes a key); `--body-html` replaces a Text block's
+  copy. A language with no copy of its own starts from its main language's,
+  so translating one key keeps the block's link. Zone and type never change:
+  remove the block and add another. `blocks move` is `--position` alone.
+- Content values are text: a number or `true`/`false` is stored as text, and
+  an object or a list is refused, except a Social links block's `links`. A
+  Text block's copy is `--body-html` (sanitised as the email is), never
+  `content.html`. A Columns block's `column_count` is 1, 2 or 3. A Button's
+  `url`, an Image's `src` and `link_url` and each Social links `url` is an
+  `http(s)`, `mailto:` or `tel:` link, `#`, or one merge tag (`{{…}}`). A
+  Rating or Form CTA block's `form_id` is one of your forms.
+- `locales add` copies the main language (name, subject, every block's copy)
+  into the new language, then `update` and `blocks update` with that
+  `--locale` translate it. A template that has it already is left as it is.
+  A template an app manages with no copy for that language is refused. `ar`
+  is not offered (the CLI refuses it: haij#2609). Removing a language is done
+  in haij.
+- None of these sends a derived Idempotency-Key: they change state, and a
+  replayed answer would report a change that did not happen.
 
 ### `layout` and `brand` — the company email layout and the workspace brand
 

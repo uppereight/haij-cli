@@ -10,9 +10,12 @@
 //	                      [--use-company-layout true|false] [--idempotency-key K] [--wait]
 //	                      [--timeout D] [--json]
 //
-// The API never publishes, sends, updates or deletes a template: create
-// makes a draft and queues its AI generation (202), and a person
-// publishes it in the app. Nothing here says "sent" or "published".
+// update, blocks and locales edit a draft (#66, haij#2582): see edit.go.
+//
+// The API never publishes, sends or deletes a template: create makes a
+// draft and queues its AI generation (202), the edit commands change a
+// draft, and a person publishes it in the app. Nothing here says "sent"
+// or "published".
 package templatescmd
 
 import (
@@ -68,6 +71,26 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 		run = func(res cmdutil.Resolved) int {
 			return runCreate(res.Client, res.ProfileName, args[1:], stdout, stderr, jsonMode)
 		}
+	case "update":
+		run = func(res cmdutil.Resolved) int { return runUpdate(res.Client, args[1:], stdout, stderr, jsonMode) }
+	case "blocks", "locales":
+		// Two words: `blocks add`, `locales add`, …
+		subs := map[string]map[string]func(*client.Client, []string, io.Writer, io.Writer, bool) int{
+			"blocks":  {"add": runBlocksAdd, "update": runBlocksUpdate, "move": runBlocksMove, "remove": runBlocksRemove},
+			"locales": {"add": runLocalesAdd},
+		}[args[0]]
+		if len(args) < 2 || cmdutil.IsHelpFlag(args[1]) {
+			fmt.Fprint(stdout, helpText)
+			return 0
+		}
+		fn, ok := subs[args[1]]
+		if !ok {
+			fmt.Fprintf(stderr, "haij templates %s: unknown subcommand %q\n", args[0], args[1])
+			return 2
+		}
+		rest := args[2:]
+		args = append([]string{args[0]}, rest...) // the help check below reads args[1:]
+		run = func(res cmdutil.Resolved) int { return fn(res.Client, rest, stdout, stderr, jsonMode) }
 	default:
 		fmt.Fprintf(stderr, "haij templates: unknown subcommand %q\n", args[0])
 		return 2
@@ -505,6 +528,11 @@ func emitError(err error, stdout, stderr io.Writer, jsonMode bool) int {
 		hint = " Another AI request for this company is running." + retry
 	case "rate_limit_exceeded":
 		hint = " At most 5 template creations per minute." + retry
+	case "invalid_state":
+		// #66: the API edits drafts only.
+		hint = " The API edits drafts only; publishing, archiving and editing a published template stay in haij."
+	case "generation_in_progress":
+		hint = " Wait until haij templates get shows generation.status completed or failed." + retry
 	}
 	// A human sees each rejected field on its own line; --json keeps the
 	// details object as the server sent it.
@@ -533,6 +561,9 @@ func renderTemplate(out io.Writer, t *client.EmailTemplate) {
 	fmt.Fprintf(out, "design:          %s\n", designLine(t.Design))
 	fmt.Fprintf(out, "generation:      %s\n", generationStatus(t))
 	fmt.Fprintf(out, "blocks:          %d\n", len(t.Blocks))
+	for _, row := range blockRows(t.Blocks) {
+		fmt.Fprintln(out, row)
+	}
 	if t.Starter {
 		fmt.Fprintln(out, "starter:         true (duplicate it in haij to use it)")
 	}
@@ -622,11 +653,33 @@ Subcommands:
   preview   Render one locale (--locale, default the template's own); --text for plain text;
             --contact <id> renders the contact.* and company.* tags for that contact, as a
             campaign would (needs the contacts scope)
+  update    Change a draft: --name and --subject (in --locale, default the main language),
+            --design '<json>' (merged; null removes a key), --use-company-layout true|false,
+            --form-id <id> ("" unlinks the form)
+  blocks add       Add a block to a draft: <id> --zone header|body|footer --type <type>
+                   [--position N] [--locale L] [--content '<json>'] [--body-html H]
+                   [--style '<json>'] [--idempotency-key K]
+  blocks update    Change a block: <id> <block_id> [--content '<json>'] [--body-html H]
+                   [--style '<json>'] [--position N] [--locale L]; content and style merge,
+                   null removes a key
+  blocks move      Move a block: <id> <block_id> --position N (0 is first; past the end, last)
+  blocks remove    Delete a block, with any blocks inside it (Columns, Dynamic content)
+  locales add      Add a language to a draft: <id> <locale>, copied from the main language;
+                   translate it with update/blocks update --locale (removing one is in haij)
   create    Create a draft from a brief and queue its AI generation (--wait to poll until done);
             --form-id <id> links one of your forms, --rating asks for a Rating block linked to
             it (a warning says when haij cannot build one); --use-company-layout false keeps the
-            company layout off (default: on when the workspace has one). The API has no
-            template update, so the layout is chosen here
+            company layout off (default: on when the workspace has one; update changes it
+            on a draft)
 
-The API never publishes or sends a template: a person publishes it in haij.
+Only a draft is edited: a published, archived or starter template answers
+invalid_state (exit 1), and one the AI is still writing answers
+generation_in_progress (exit 1; retry after the Retry-After seconds). A block's
+content values are text (a number or true/false is stored as text; an object
+or a list is refused, except Social links' links); a Text block's copy is
+--body-html; a Columns block's column_count is 1, 2 or 3; a link (Button url,
+Image src and link_url, Social links url) is http(s), mailto:, tel:, # or one
+merge tag; a Rating or Form CTA block's form_id is one of your forms.
+
+The API never publishes, sends or deletes a template: a person publishes it in haij.
 `

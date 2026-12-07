@@ -994,7 +994,7 @@ type ListEmailTemplatesOptions struct {
 // answer's warnings. UseCompanyLayout chooses whether the company
 // layout wraps the template (haij#2581); nil sends nothing, so haij's
 // default applies: true when the workspace has a layout, otherwise left
-// unset. There is no template update, so it is chosen at create time.
+// unset. UpdateEmailTemplate changes it later on a draft (haij#2582).
 type EmailTemplateCreateInput struct {
 	Name             string `json:"name"`
 	Brief            string `json:"brief"`
@@ -1098,6 +1098,151 @@ func (c *Client) CreateEmailTemplate(ctx context.Context, in EmailTemplateCreate
 		wrap.Warnings = []EmailTemplateCreateWarning{}
 	}
 	return &wrap.Data, wrap.Warnings, nil
+}
+
+// EmailTemplateUpdateInput is a draft template's PATCH (haij#2582). Only
+// the keys set are sent. Name and Subject are written in Locale (default:
+// the template's main language, which must be one of its locales).
+// Design is merged into the template's design: a key sent replaces the
+// stored one and a nil value removes it. FormID set to "" unlinks the
+// form (sent as null).
+type EmailTemplateUpdateInput struct {
+	Locale           string
+	Name             *string
+	Subject          *string
+	Design           map[string]any
+	UseCompanyLayout *bool
+	FormID           *string
+}
+
+// Empty reports whether the input would change nothing.
+func (in EmailTemplateUpdateInput) Empty() bool {
+	return in.Name == nil && in.Subject == nil && len(in.Design) == 0 && in.UseCompanyLayout == nil && in.FormID == nil
+}
+
+func (in EmailTemplateUpdateInput) body() map[string]any {
+	b := map[string]any{}
+	if in.Locale != "" {
+		b["locale"] = in.Locale
+	}
+	if in.Name != nil {
+		b["name"] = *in.Name
+	}
+	if in.Subject != nil {
+		b["subject"] = *in.Subject
+	}
+	if len(in.Design) > 0 {
+		b["design"] = in.Design
+	}
+	if in.UseCompanyLayout != nil {
+		b["use_company_layout"] = *in.UseCompanyLayout
+	}
+	if in.FormID != nil {
+		if *in.FormID == "" {
+			b["form_id"] = nil
+		} else {
+			b["form_id"] = *in.FormID
+		}
+	}
+	return b
+}
+
+// EmailTemplateBlock is one block of a template as haij#2582's block
+// writes answer it. Content holds the block's settings and copy per
+// locale (a legacy block may carry one flat hash); BodyHTML is a Text
+// block's copy per locale.
+type EmailTemplateBlock struct {
+	ID            string            `json:"id"`
+	Zone          string            `json:"zone"`
+	BlockType     string            `json:"block_type"`
+	Position      int               `json:"position"`
+	ParentBlockID *string           `json:"parent_block_id"`
+	ColumnIndex   *int              `json:"column_index"`
+	Content       map[string]any    `json:"content"`
+	BodyHTML      map[string]string `json:"body_html"`
+	Style         map[string]any    `json:"style"`
+}
+
+// EmailTemplateBlockInput is a block create or update (haij#2582). Zone
+// and BlockType are for create only (they never change). Content and
+// Style merge into the block's copy in Locale (a nil value removes a
+// key); BodyHTML replaces a Text block's copy in Locale; Position is a
+// place among the block's siblings, from 0.
+type EmailTemplateBlockInput struct {
+	Zone      string         `json:"zone,omitempty"`
+	BlockType string         `json:"block_type,omitempty"`
+	Position  *int           `json:"position,omitempty"`
+	Locale    string         `json:"locale,omitempty"`
+	Content   map[string]any `json:"content,omitempty"`
+	BodyHTML  *string        `json:"body_html,omitempty"`
+	Style     map[string]any `json:"style,omitempty"`
+}
+
+// UpdateEmailTemplate changes a draft template (haij#2582): 200 with the
+// template as GetEmailTemplate answers it. A template that is not a
+// draft, or a starter, is 422 invalid_state; one the AI is writing is
+// 409 generation_in_progress with Retry-After. No Idempotency-Key: it is
+// a state change, and a replay would report a change that did not happen.
+func (c *Client) UpdateEmailTemplate(ctx context.Context, id string, in EmailTemplateUpdateInput) (*EmailTemplate, error) {
+	var wrap struct {
+		Data EmailTemplate `json:"data"`
+	}
+	body := map[string]any{"email_template": in.body()}
+	if err := c.do(ctx, "PATCH", "/api/v1/email_templates/"+url.PathEscape(id), nil, body, "", &wrap); err != nil {
+		return nil, err
+	}
+	return &wrap.Data, nil
+}
+
+// CreateEmailTemplateBlock adds a top-level block to a draft template's
+// zone (201). The key is the caller's own (--idempotency-key) or empty:
+// two identical blocks are a reasonable request, so none is derived.
+func (c *Client) CreateEmailTemplateBlock(ctx context.Context, templateID string, in EmailTemplateBlockInput, idempotencyKey string) (*EmailTemplateBlock, error) {
+	expectFresh(ctx, http.StatusCreated)
+	var wrap struct {
+		Data EmailTemplateBlock `json:"data"`
+	}
+	body := map[string]any{"block": in}
+	if err := c.do(ctx, "POST", "/api/v1/email_templates/"+url.PathEscape(templateID)+"/blocks", nil, body, idempotencyKey, &wrap); err != nil {
+		return nil, err
+	}
+	return &wrap.Data, nil
+}
+
+// UpdateEmailTemplateBlock changes or moves a block of a draft template
+// (200 with the block).
+func (c *Client) UpdateEmailTemplateBlock(ctx context.Context, templateID, blockID string, in EmailTemplateBlockInput) (*EmailTemplateBlock, error) {
+	var wrap struct {
+		Data EmailTemplateBlock `json:"data"`
+	}
+	body := map[string]any{"block": in}
+	path := "/api/v1/email_templates/" + url.PathEscape(templateID) + "/blocks/" + url.PathEscape(blockID)
+	if err := c.do(ctx, "PATCH", path, nil, body, "", &wrap); err != nil {
+		return nil, err
+	}
+	return &wrap.Data, nil
+}
+
+// DeleteEmailTemplateBlock deletes a block of a draft template, with the
+// blocks inside it when it is a Columns or Dynamic content block (204).
+func (c *Client) DeleteEmailTemplateBlock(ctx context.Context, templateID, blockID string) error {
+	path := "/api/v1/email_templates/" + url.PathEscape(templateID) + "/blocks/" + url.PathEscape(blockID)
+	return c.do(ctx, "DELETE", path, nil, nil, "", nil)
+}
+
+// AddEmailTemplateLocale copies a draft template's main language into
+// locale (haij#2582). added is true on 201, false on 200 (the template
+// had it already; nothing changed). A template an app manages with no
+// copy to fill the language from is 422.
+func (c *Client) AddEmailTemplateLocale(ctx context.Context, templateID, locale string) (t *EmailTemplate, added bool, err error) {
+	var wrap struct {
+		Data EmailTemplate `json:"data"`
+	}
+	status, err := c.doStatus(ctx, "POST", "/api/v1/email_templates/"+url.PathEscape(templateID)+"/locales", nil, map[string]string{"locale": locale}, "", &wrap)
+	if err != nil {
+		return nil, false, err
+	}
+	return &wrap.Data, status == http.StatusCreated, nil
 }
 
 // Contact is the public-API shape of a contact (haij#1071). Nullable

@@ -366,7 +366,7 @@ var tools = []Tool{
 				"locale":   {"type": "string", "description": "Authoring locale; defaults to the company's."},
 				"form_id":  {"type": "string", "format": "uuid", "description": "One of the company's forms (haij_list_forms); links the template to it. An id that is not one is validation_failed."},
 				"rating":   {"type": "boolean", "description": "Ask for a Rating block linked to form_id, built from the form's Rating field. When haij cannot build it, the draft is made without it and warnings says why."},
-				"use_company_layout": {"type": "boolean", "description": "Whether the company layout's header, footer and design wrap the template. Leave it out for haij's default: true when the workspace has a layout (haij_get_env's email_layout_exists), otherwise unset. false keeps the layout off. There is no template update, so choose it here."}
+				"use_company_layout": {"type": "boolean", "description": "Whether the company layout's header, footer and design wrap the template. Leave it out for haij's default: true when the workspace has a layout (haij_get_env's email_layout_exists), otherwise unset. false keeps the layout off. A draft's layout can be changed later with haij templates update."}
 			},
 			"additionalProperties": false
 		}`),

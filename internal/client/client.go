@@ -987,12 +987,27 @@ type ListEmailTemplatesOptions struct {
 }
 
 // EmailTemplateCreateInput is the create-from-a-brief request body. Name
-// is authored in Locale (default: the company's default locale).
+// is authored in Locale (default: the company's default locale). FormID
+// links one of the company's forms (422 when it is not one) and Rating
+// asks for a Rating block linked to it (haij#2578); when haij cannot
+// build that block it makes the draft without it and says why in the
+// answer's warnings.
 type EmailTemplateCreateInput struct {
 	Name     string `json:"name"`
 	Brief    string `json:"brief"`
 	Category string `json:"category,omitempty"`
 	Locale   string `json:"locale,omitempty"`
+	FormID   string `json:"form_id,omitempty"`
+	Rating   bool   `json:"rating,omitempty"`
+}
+
+// EmailTemplateCreateWarning is one entry of a create's warnings
+// (haij#2578): why a requested Rating block will not be built. Code is
+// rating_without_form, rating_not_on_plan or form_without_rating_field;
+// haij reports only the first that applies.
+type EmailTemplateCreateWarning struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 // EmailTemplatePreview is one locale of a template compiled in memory:
@@ -1061,19 +1076,24 @@ func (c *Client) PreviewEmailTemplate(ctx context.Context, id, locale, contactID
 }
 
 // CreateEmailTemplate creates a draft from a brief and queues its AI
-// generation; the server answers 202 with the draft (generation pending).
-// Always send an Idempotency-Key: a repeat returns the first answer and
-// charges no credits.
-func (c *Client) CreateEmailTemplate(ctx context.Context, in EmailTemplateCreateInput, idempotencyKey string) (*EmailTemplate, error) {
+// generation; the server answers 202 with the draft (generation pending)
+// and its warnings, never nil (empty when nothing stops a requested
+// Rating block, or none was asked for). Always send an Idempotency-Key:
+// a repeat returns the first answer and charges no credits.
+func (c *Client) CreateEmailTemplate(ctx context.Context, in EmailTemplateCreateInput, idempotencyKey string) (*EmailTemplate, []EmailTemplateCreateWarning, error) {
 	expectFresh(ctx, http.StatusAccepted)
 	body := map[string]any{"email_template": in}
 	var wrap struct {
-		Data EmailTemplate `json:"data"`
+		Data     EmailTemplate                `json:"data"`
+		Warnings []EmailTemplateCreateWarning `json:"warnings"`
 	}
 	if err := c.do(ctx, "POST", "/api/v1/email_templates", nil, body, idempotencyKey, &wrap); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return &wrap.Data, nil
+	if wrap.Warnings == nil {
+		wrap.Warnings = []EmailTemplateCreateWarning{}
+	}
+	return &wrap.Data, wrap.Warnings, nil
 }
 
 // Contact is the public-API shape of a contact (haij#1071). Nullable

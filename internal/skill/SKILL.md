@@ -249,7 +249,20 @@ haij templates preview <template_id> --contact <contact_id> --json
 haij templates create --name "Spring launch" \
   --brief "Announce the spring collection to newsletter subscribers" \
   --category marketing --wait --json
+# Link a form and ask for a Rating block built from its Rating field:
+haij templates create --name "How did we do?" --brief "Ask for a rating" \
+  --form-id <form_id> --rating --json
 ```
+
+`--form-id` links one of the company's forms (`validation_failed`, 422, when
+it is not one) and `--rating` asks for a Rating block linked to it. When haij
+cannot build that block it still makes the draft, without it, and the create's
+`data.warnings` says why, as `{code, message}` with no `block_id`:
+`rating_without_form` (`--rating` without `--form-id`), `rating_not_on_plan`
+or `form_without_rating_field` (only the first that applies). haij reports
+these with the create only; `templates get` never repeats them, so `--wait`
+carries them into its result (and into `error.details.warnings` when it fails).
+The MCP tool `haij_create_template` takes `form_id` and `rating` the same way.
 
 The API never publishes, sends, edits or deletes a template: a person
 publishes it in haij. `use_company_layout` is the effective value (a template
@@ -267,11 +280,12 @@ can be used by a send. Errors: `payment_required` (402, out of AI credits),
 `ai_unavailable` (503), `ai_busy` (409, retry after a few seconds),
 `rate_limit_exceeded` (429), `validation_failed` (422, `error.details` per field).
 
-`templates get` and `templates create` once the draft has finished
-generating (with `--wait`, or a repeat that returns a finished draft) check
-the blocks and add `data.warnings` (always an array; a person sees
-`warning:` lines on stderr). The MCP tools `haij_get_template` and
-`haij_create_template` add the same `warnings` to their result. Each entry is `{block_id, block_type, locale?, code, message}`:
+`templates get` and `templates create` always carry `data.warnings` (an
+array; a person sees `warning:` lines on stderr), and so do the MCP tools
+`haij_get_template` and `haij_create_template`. A create's own warnings come
+first (above). Once the draft has finished generating (`templates get`,
+`--wait`, or a repeat create that returns a finished draft) its blocks are
+checked too, each entry `{block_id, block_type, locale?, code, message}`:
 `placeholder_url` (a Button whose `url` is empty or `#`, or an Image whose
 `link_url` is `#`; `locale` names the slot), `rating_without_form` (a Rating
 with no `form_id`: its options link to `#`) and `form_cta_without_form` (a

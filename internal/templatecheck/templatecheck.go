@@ -11,14 +11,18 @@ import (
 	"strings"
 
 	"github.com/uppereight/haij-cli/internal/client"
+	"github.com/uppereight/haij-cli/internal/cmdutil"
 )
 
 // Warning is one block of a template that would reach a recipient
 // broken: a link left as a placeholder, or a form block with no form.
-// It is a hint, not a failure: the command's exit code does not change.
+// A create's own warning (why a requested Rating block will not be
+// built, haij#2578) names no block: BlockID and BlockType are empty and
+// left out. It is a hint, not a failure: the command's exit code does
+// not change.
 type Warning struct {
-	BlockID   string `json:"block_id"`
-	BlockType string `json:"block_type"`
+	BlockID   string `json:"block_id,omitempty"`
+	BlockType string `json:"block_type,omitempty"`
 	// Locale is the content slot the problem is in. Empty for a setting
 	// that is one for every locale (a rating's form).
 	Locale  string `json:"locale,omitempty"`
@@ -44,6 +48,22 @@ type View struct {
 // ViewOf checks t and wraps it with its warnings.
 func ViewOf(t *client.EmailTemplate) View {
 	return View{EmailTemplate: t, Warnings: Warnings(t)}
+}
+
+// CreateView is the data of `templates create` and haij_create_template:
+// the template, the create's own warnings first (haij answers them with
+// the 202 only, so a --wait carries them over from the create), then,
+// once the draft has finished generating, the warnings found in its
+// blocks. Warnings is always an array.
+func CreateView(t *client.EmailTemplate, created []client.EmailTemplateCreateWarning) View {
+	warnings := make([]Warning, 0, len(created))
+	for _, w := range created {
+		warnings = append(warnings, Warning{Code: w.Code, Message: w.Message})
+	}
+	if Finished(t) {
+		warnings = append(warnings, Warnings(t)...)
+	}
+	return View{EmailTemplate: t, Warnings: warnings}
 }
 
 // Finished reports whether t's AI generation has completed or there was
@@ -178,18 +198,29 @@ func idString(v any) string {
 // Summary is the sentence a --json summary gains when there are
 // warnings; empty when there are none.
 func Summary(warnings []Warning) string {
+	kind := "block warning"
+	for _, w := range warnings {
+		if w.BlockID == "" {
+			kind = "warning"
+		}
+	}
 	switch len(warnings) {
 	case 0:
 		return ""
 	case 1:
-		return " 1 block warning: see data.warnings."
+		return " 1 " + kind + ": see data.warnings."
 	}
-	return fmt.Sprintf(" %d block warnings: see data.warnings.", len(warnings))
+	return fmt.Sprintf(" %d %ss: see data.warnings.", len(warnings), kind)
 }
 
 // Print writes one line per warning for a person (on stderr).
 func Print(w io.Writer, warnings []Warning) {
 	for _, wn := range warnings {
+		if wn.BlockID == "" {
+			// haij's own text: kept to one terminal-safe line.
+			fmt.Fprintf(w, "warning: %s\n", cmdutil.TerminalSafe(wn.Message))
+			continue
+		}
 		where := wn.BlockType
 		if wn.Locale != "" {
 			where += ", " + wn.Locale

@@ -680,3 +680,59 @@ func TestTemplatesCreateFormAndRating(t *testing.T) {
 		t.Errorf("human create exit=%d stdout=%s stderr=%s", exit, out, errOut)
 	}
 }
+
+// TestTemplatesCreateUseCompanyLayout pins #62 (haij#2581): unset sends
+// no use_company_layout, so haij's default applies; true and false are
+// sent as booleans and are part of the derived key; any other value is
+// refused before a request.
+func TestTemplatesCreateUseCompanyLayout(t *testing.T) {
+	var mu sync.Mutex
+	var bodies []map[string]map[string]any
+	var keys []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		body := map[string]map[string]any{}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		bodies = append(bodies, body)
+		keys = append(keys, r.Header.Get("Idempotency-Key"))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(detail("draft", "pending")))
+	}))
+	defer srv.Close()
+	configHome(t)
+
+	for _, args := range [][]string{
+		{"create", "--name", "n", "--brief", "b", "--json"},
+		{"create", "--name", "n", "--brief", "b", "--use-company-layout", "false", "--json"},
+		{"create", "--name", "n", "--brief", "b", "--use-company-layout=true", "--json"},
+	} {
+		if exit, out, errOut := run(t, srv, args...); exit != 0 {
+			t.Fatalf("%v: exit=%d out=%s stderr=%s", args, exit, out, errOut)
+		}
+	}
+	if _, sent := bodies[0]["email_template"]["use_company_layout"]; sent {
+		t.Errorf("unset sent use_company_layout: %v", bodies[0])
+	}
+	if got := bodies[1]["email_template"]["use_company_layout"]; got != false {
+		t.Errorf("--use-company-layout false sent %v (%T)", got, got)
+	}
+	if got := bodies[2]["email_template"]["use_company_layout"]; got != true {
+		t.Errorf("--use-company-layout=true sent %v (%T)", got, got)
+	}
+	if want := client.IdempotencyKey("default", "templates.create", []string{"--name=n", "--brief=b"}); keys[0] != want {
+		t.Errorf("unset key = %q, want the key a create had before #62: %q", keys[0], want)
+	}
+	if keys[0] == keys[1] || keys[1] == keys[2] || keys[0] == keys[2] {
+		t.Errorf("keys did not follow --use-company-layout: %q", keys)
+	}
+
+	exit, out, _ := run(t, srv, "create", "--name", "n", "--brief", "b", "--use-company-layout", "off", "--json")
+	if exit != 2 || envelopeOf(t, out)["error"].(map[string]any)["code"] != "validation_failed" || !strings.Contains(out, "true or false") {
+		t.Errorf("bad value: exit=%d out=%s", exit, out)
+	}
+	if len(bodies) != 3 {
+		t.Errorf("a bad value reached the server (%d requests)", len(bodies))
+	}
+}

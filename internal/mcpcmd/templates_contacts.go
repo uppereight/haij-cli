@@ -2,6 +2,7 @@ package mcpcmd
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/uppereight/haij-cli/internal/client"
 	"github.com/uppereight/haij-cli/internal/templatecheck"
@@ -65,6 +66,10 @@ func handleCreateTemplate(ctx context.Context, c *client.Client, args map[string
 	in.Locale, _ = args["locale"].(string)
 	in.FormID, _ = args["form_id"].(string)
 	in.Rating, _ = args["rating"].(bool)
+	// Absent sends nothing, so haij's default applies (haij#2581).
+	if v, ok := args["use_company_layout"].(bool); ok {
+		in.UseCompanyLayout = &v
+	}
 	if in.Name == "" {
 		return nil, requiredArg("name")
 	}
@@ -79,6 +84,9 @@ func handleCreateTemplate(ctx context.Context, c *client.Client, args map[string
 	}
 	if in.Rating {
 		keyArgs = append(keyArgs, "--rating")
+	}
+	if in.UseCompanyLayout != nil {
+		keyArgs = append(keyArgs, fmt.Sprintf("--use-company-layout=%t", *in.UseCompanyLayout))
 	}
 	key := client.IdempotencyKey("mcp", "templates.create", keyArgs)
 	var info client.ResponseInfo

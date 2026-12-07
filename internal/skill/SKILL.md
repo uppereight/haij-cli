@@ -281,6 +281,14 @@ these with the create only; `templates get` never repeats them, so `--wait`
 carries them into its result (and into `error.details.warnings` when it fails).
 The MCP tool `haij_create_template` takes `form_id` and `rating` the same way.
 
+`--use-company-layout true|false` chooses whether the company layout wraps
+the template. Leave it out for haij's default: `true` when the workspace has a
+layout (`haij env pull --json` → `data.email_layout_exists`), otherwise left
+unset (an ordinary template then reads `false`). `false` keeps the layout off.
+The API has no template update, so this is chosen at create time; changing it
+later is done in haij. `haij_create_template` takes `use_company_layout`
+(boolean) the same way.
+
 The API never publishes, sends, edits or deletes a template: a person
 publishes it in haij. `use_company_layout` is the effective value (a template
 that never set it takes its kind's default; an ordinary one reads `false`) and

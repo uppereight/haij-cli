@@ -7,7 +7,8 @@
 //	haij templates get <id>                                [--json]
 //	haij templates preview <id> [--locale L] [--contact C] [--text] [--json]
 //	haij templates create --name <n> --brief <b> [--category C] [--locale L] [--form-id F] [--rating]
-//	                      [--idempotency-key K] [--wait] [--timeout D] [--json]
+//	                      [--use-company-layout true|false] [--idempotency-key K] [--wait]
+//	                      [--timeout D] [--json]
 //
 // The API never publishes, sends, updates or deletes a template: create
 // makes a draft and queues its AI generation (202), and a person
@@ -268,6 +269,7 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	idempotencyKey := ""
 	wait := false
 	timeoutRaw := ""
+	layoutRaw := ""
 	rawArgs := []string{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -310,6 +312,11 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 		case a == "--rating":
 			in.Rating = true
 			rawArgs = append(rawArgs, a)
+		case a == "--use-company-layout" && i+1 < len(args):
+			layoutRaw = args[i+1]
+			i++
+		case strings.HasPrefix(a, "--use-company-layout="):
+			layoutRaw = strings.TrimPrefix(a, "--use-company-layout=")
 		case a == "--idempotency-key" && i+1 < len(args):
 			idempotencyKey = args[i+1]
 			i++
@@ -331,6 +338,18 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	}
 	if strings.TrimSpace(in.Brief) == "" {
 		env := envelope.Failure("missing_brief", "haij templates create requires --brief <what the email should say>", nil)
+		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
+	}
+	// Unset sends nothing and haij's default applies (haij#2581); set, it
+	// is part of the derived key, so =false and =true are two creates.
+	switch layoutRaw {
+	case "":
+	case "true", "false":
+		v := layoutRaw == "true"
+		in.UseCompanyLayout = &v
+		rawArgs = append(rawArgs, "--use-company-layout="+layoutRaw)
+	default:
+		env := envelope.Failure("validation_failed", fmt.Sprintf("--use-company-layout=%q must be true or false", layoutRaw), nil)
 		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
 	}
 	timeout := defaultWaitTimeout
@@ -605,7 +624,9 @@ Subcommands:
             campaign would (needs the contacts scope)
   create    Create a draft from a brief and queue its AI generation (--wait to poll until done);
             --form-id <id> links one of your forms, --rating asks for a Rating block linked to
-            it (a warning says when haij cannot build one)
+            it (a warning says when haij cannot build one); --use-company-layout false keeps the
+            company layout off (default: on when the workspace has one). The API has no
+            template update, so the layout is chosen here
 
 The API never publishes or sends a template: a person publishes it in haij.
 `

@@ -991,14 +991,18 @@ type ListEmailTemplatesOptions struct {
 // links one of the company's forms (422 when it is not one) and Rating
 // asks for a Rating block linked to it (haij#2578); when haij cannot
 // build that block it makes the draft without it and says why in the
-// answer's warnings.
+// answer's warnings. UseCompanyLayout chooses whether the company
+// layout wraps the template (haij#2581); nil sends nothing, so haij's
+// default applies: true when the workspace has a layout, otherwise left
+// unset. There is no template update, so it is chosen at create time.
 type EmailTemplateCreateInput struct {
-	Name     string `json:"name"`
-	Brief    string `json:"brief"`
-	Category string `json:"category,omitempty"`
-	Locale   string `json:"locale,omitempty"`
-	FormID   string `json:"form_id,omitempty"`
-	Rating   bool   `json:"rating,omitempty"`
+	Name             string `json:"name"`
+	Brief            string `json:"brief"`
+	Category         string `json:"category,omitempty"`
+	Locale           string `json:"locale,omitempty"`
+	FormID           string `json:"form_id,omitempty"`
+	Rating           bool   `json:"rating,omitempty"`
+	UseCompanyLayout *bool  `json:"use_company_layout,omitempty"`
 }
 
 // EmailTemplateCreateWarning is one entry of a create's warnings

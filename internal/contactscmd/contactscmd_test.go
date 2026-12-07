@@ -425,3 +425,156 @@ func TestContactsCountScopeError(t *testing.T) {
 		t.Errorf("exit=%d stderr=%s", exit, errOut)
 	}
 }
+
+// taggedJSON is contactJSON as haij#2605 answers it: with tags.
+var taggedJSON = strings.Replace(contactJSON, `"identifiers":`, `"tags":["Newsletter","VIP customers"],"identifiers":`, 1)
+
+// TestContactsTagAdd pins #64: POST …/tags with {tag:{name}}, 201 tagged,
+// 200 already carried; the name is one quoted word, and a third word is
+// refused before any request.
+func TestContactsTagAdd(t *testing.T) {
+	status := http.StatusCreated
+	var mu sync.Mutex
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/contacts/"+ctID+"/tags" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		bodies = append(bodies, body)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"data":` + taggedJSON + `}`))
+	}))
+	defer srv.Close()
+	configHome(t)
+
+	exit, out, errOut := run(t, srv, "tag", "add", ctID, "VIP customers", "--json")
+	if exit != 0 {
+		t.Fatalf("tag add exit=%d stderr=%s", exit, errOut)
+	}
+	if tag, _ := bodies[0]["tag"].(map[string]any); tag["name"] != "VIP customers" {
+		t.Errorf("body = %v", bodies[0])
+	}
+	var env map[string]any
+	_ = json.Unmarshal([]byte(out), &env)
+	if !strings.HasPrefix(env["summary"].(string), "Tagged contact") {
+		t.Errorf("201 summary = %q", env["summary"])
+	}
+	if tags, _ := env["data"].(map[string]any)["tags"].([]any); len(tags) != 2 || tags[1] != "VIP customers" {
+		t.Errorf("data.tags = %v", env["data"])
+	}
+
+	status = http.StatusOK
+	exit, out, _ = run(t, srv, "tag", "add", ctID, "vip customers")
+	if exit != 0 || !strings.Contains(out, "already had the tag") || !strings.Contains(out, "tags:             Newsletter, VIP customers") {
+		t.Errorf("200 exit=%d out:\n%s", exit, out)
+	}
+
+	for _, tc := range []struct {
+		args []string
+		code string
+	}{
+		{[]string{"tag", "add"}, "missing_contact_id"},
+		{[]string{"tag", "add", ctID}, "missing_tag_name"},
+		{[]string{"tag", "add", ctID, "  "}, "missing_tag_name"},
+		{[]string{"tag", "add", ctID, "VIP", "customers"}, "validation_failed"},
+	} {
+		exit, out, _ := run(t, srv, append(tc.args, "--json")...)
+		var env map[string]any
+		_ = json.Unmarshal([]byte(out), &env)
+		if exit != 2 || env["error"].(map[string]any)["code"] != tc.code {
+			t.Errorf("%v: exit=%d out=%s", tc.args, exit, out)
+		}
+	}
+	if len(bodies) != 2 {
+		t.Errorf("a refused call reached the server: %d requests", len(bodies))
+	}
+}
+
+// TestContactsTagRemove: DELETE …/tags/<name>, the name escaped as one
+// path segment (a space, a slash), 204 either way.
+func TestContactsTagRemove(t *testing.T) {
+	var uris []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		uris = append(uris, r.Method+" "+r.RequestURI)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	configHome(t)
+
+	exit, out, errOut := run(t, srv, "tag", "remove", ctID, "VIP customers", "--json")
+	if exit != 0 {
+		t.Fatalf("tag remove exit=%d stderr=%s", exit, errOut)
+	}
+	var env map[string]any
+	_ = json.Unmarshal([]byte(out), &env)
+	if d := env["data"].(map[string]any); d["contact_id"] != ctID || d["tag"] != "VIP customers" {
+		t.Errorf("data = %v", d)
+	}
+	exit, out, _ = run(t, srv, "tag", "remove", ctID, "a/b")
+	if exit != 0 || !strings.Contains(out, "the tag itself stays") {
+		t.Errorf("human exit=%d out=%s", exit, out)
+	}
+	want := []string{
+		"DELETE /api/v1/contacts/" + ctID + "/tags/VIP%20customers",
+		"DELETE /api/v1/contacts/" + ctID + "/tags/a%2Fb",
+	}
+	if strings.Join(uris, "\n") != strings.Join(want, "\n") {
+		t.Errorf("requests:\n%s\nwant:\n%s", strings.Join(uris, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestContactsUpdateTraits pins #64's merge: --traits is sent as an
+// object with its nulls (null removes a key), alone or with other
+// fields; {} or no object is nothing to send.
+func TestContactsUpdateTraits(t *testing.T) {
+	srv, seen := fixture(t, map[string]route{
+		"PATCH /api/v1/contacts/" + ctID: {200, `{"data":` + taggedJSON + `}`},
+	})
+	configHome(t)
+
+	exit, out, errOut := run(t, srv, "update", ctID, "--traits", `{"plan":"team","trial":null,"address":{"city":"Malmö"}}`)
+	if exit != 0 {
+		t.Fatalf("exit=%d stderr=%s", exit, errOut)
+	}
+	traits, _ := seen()[0].Body["contact"]["traits"].(map[string]any)
+	if v, has := traits["trial"]; !has || v != nil || traits["plan"] != "team" || traits["address"].(map[string]any)["city"] != "Malmö" {
+		t.Errorf("traits sent = %v", seen()[0].Body)
+	}
+	if _, sent := seen()[0].Body["contact"]["display_name"]; sent {
+		t.Errorf("--traits alone sent display_name: %v", seen()[0].Body)
+	}
+	if !strings.Contains(out, `traits:           {"plan":"pro"}`) || !strings.Contains(out, "tags:             Newsletter, VIP customers") {
+		t.Errorf("human output:\n%s", out)
+	}
+
+	for _, raw := range []string{`["plan"]`, `null`, `"pro"`, `{bad`} {
+		exit, out, _ := run(t, srv, "update", ctID, "--traits="+raw, "--json")
+		if exit != 2 || !strings.Contains(out, `"validation_failed"`) || !strings.Contains(out, "null removes a key") {
+			t.Errorf("--traits=%s: exit=%d out=%s", raw, exit, out)
+		}
+	}
+	exit, out, _ = run(t, srv, "update", ctID, "--traits", `{}`, "--json")
+	if exit != 2 || !strings.Contains(out, "nothing_to_update") {
+		t.Errorf("--traits {}: exit=%d out=%s", exit, out)
+	}
+	if n := len(seen()); n != 1 {
+		t.Errorf("a refused update reached the server: %d requests", n)
+	}
+}
+
+// TestContactsListShowsTags: the table gains a TAGS column.
+func TestContactsListShowsTags(t *testing.T) {
+	srv, _ := fixture(t, map[string]route{
+		"GET /api/v1/contacts": {200, `{"data":[` + taggedJSON + `],"has_more":false,"next_cursor":null}`},
+	})
+	configHome(t)
+	exit, out, _ := run(t, srv, "list")
+	if exit != 0 || !strings.Contains(out, "TAGS") || !strings.Contains(out, "Newsletter, VIP customers") {
+		t.Errorf("exit=%d table:\n%s", exit, out)
+	}
+}

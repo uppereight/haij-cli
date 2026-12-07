@@ -379,8 +379,30 @@ haij contacts get <contact_id> --json
 haij contacts upsert --email ada@example.com --external-id crm-42 \
   --name "Ada" --locale sv --traits '{"plan":"pro"}' --json
 haij contacts update <contact_id> --name "Ada L" --phone ""   # "" clears
+# Merge traits: a key sent is set, null removes a key, the rest stay.
+haij contacts update <contact_id> --traits '{"plan":"team","trial":null}' --json
+haij contacts tag add <contact_id> "VIP customers" --json     # quote a name with spaces
+haij contacts tag remove <contact_id> "vip customers"         # any letter case
 haij contacts consent withdraw <contact_id>                   # idempotent
 ```
+
+Every contact carries `tags`: the names of its tags, in name order with
+letter case ignored (a person sees a `tags:` line and a `TAGS` column).
+`tag add` reuses the company's tag of that name in any letter case and creates
+a new one otherwise; the name is 1–50 characters once trimmed (422
+`validation_failed` otherwise). It answers with the contact: the summary says
+`Tagged contact …`, or `… already had the tag …; nothing changed` when it
+carried it. `tag remove` succeeds whether or not the contact carried the tag,
+and the tag itself stays (rename or delete tags in haij). Both need the `write`
+scope too, and neither starts a workflow or touches consent.
+
+`update --traits` merges a JSON object into the contact's traits: each key
+sent is set, a key sent as `null` is removed, a nested object is replaced
+whole, and every other key stays. `{}` changes nothing. haij refuses
+(422 `validation_failed`, `error.details.traits`) a value that is not an
+object, `display_name` or `preferred_locale` inside it (use `--name` and
+`--locale`), a NUL byte, and traits over 1 MiB as JSON once merged. The MCP
+tool `haij_update_contact` takes `traits` the same way.
 
 `consent.email_marketing` is `granted`, `withdrawn`, `denied` or `unknown`.
 `--tag` is a tag's name in any letter case (an unknown name matches nothing);

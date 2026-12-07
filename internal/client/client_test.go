@@ -318,3 +318,31 @@ func TestPublishFormBackfillsEmbedToken(t *testing.T) {
 		t.Errorf("got embed_token=%q widget_url=%v", form.EmbedToken, form.WidgetURL)
 	}
 }
+
+// TestPathSegmentsEscapedOnce pins #64: a path segment escaped with
+// url.PathEscape reaches the server escaped once. Before, a tag name
+// "VIP customers" went out as VIP%2520customers and named another tag.
+func TestPathSegmentsEscapedOnce(t *testing.T) {
+	var uris []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		uris = append(uris, r.RequestURI)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	for _, base := range []string{srv.URL, srv.URL + "/"} {
+		c := New(Config{BaseURL: base, Token: "t"})
+		for _, name := range []string{"VIP customers", "a/b", "50% off", "v1.2"} {
+			if err := c.RemoveContactTag(context.Background(), "c1", name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	want := []string{
+		"/api/v1/contacts/c1/tags/VIP%20customers", "/api/v1/contacts/c1/tags/a%2Fb",
+		"/api/v1/contacts/c1/tags/50%25%20off", "/api/v1/contacts/c1/tags/v1.2",
+	}
+	want = append(want, want...)
+	if !reflect.DeepEqual(uris, want) {
+		t.Errorf("request URIs = %q\nwant %q", uris, want)
+	}
+}

@@ -179,8 +179,12 @@ func handleUpdateContact(ctx context.Context, c *client.Client, args map[string]
 	if v, ok := args["preferred_locale"].(string); ok {
 		in.PreferredLocale = &v
 	}
-	if in.DisplayName == nil && in.Phone == nil && in.PreferredLocale == nil {
-		return nil, &codedError{code: "validation_failed", status: 422, message: "one of display_name, phone or preferred_locale required"}
+	// traits merges (haij#2605); {} changes nothing, so it counts as none.
+	if v, ok := args["traits"].(map[string]any); ok && len(v) > 0 {
+		in.Traits = v
+	}
+	if in.DisplayName == nil && in.Phone == nil && in.PreferredLocale == nil && in.Traits == nil {
+		return nil, &codedError{code: "validation_failed", status: 422, message: "one of display_name, phone, preferred_locale or traits required"}
 	}
 	ct, err := c.UpdateContact(ctx, id, in)
 	if err != nil {

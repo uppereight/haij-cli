@@ -1105,19 +1105,22 @@ func (c *Client) CreateEmailTemplate(ctx context.Context, in EmailTemplateCreate
 // the email_marketing state as the send gate reads it: granted,
 // withdrawn, denied or unknown.
 type Contact struct {
-	ID              string              `json:"id"`
-	Email           *string             `json:"email"`
-	Phone           *string             `json:"phone"`
-	DisplayName     *string             `json:"display_name"`
-	PreferredLocale *string             `json:"preferred_locale"`
-	Traits          map[string]any      `json:"traits"`
-	Identifiers     []ContactIdentifier `json:"identifiers"`
-	FirstSeenAt     string              `json:"first_seen_at,omitempty"`
-	LastSeenAt      string              `json:"last_seen_at,omitempty"`
-	LastEngagedAt   *string             `json:"last_engaged_at"`
-	Consent         ContactConsent      `json:"consent"`
-	CreatedAt       string              `json:"created_at,omitempty"`
-	UpdatedAt       string              `json:"updated_at,omitempty"`
+	ID              string         `json:"id"`
+	Email           *string        `json:"email"`
+	Phone           *string        `json:"phone"`
+	DisplayName     *string        `json:"display_name"`
+	PreferredLocale *string        `json:"preferred_locale"`
+	Traits          map[string]any `json:"traits"`
+	// Tags are the names of the contact's tags in name order, letter case
+	// aside (haij#2605).
+	Tags          []string            `json:"tags"`
+	Identifiers   []ContactIdentifier `json:"identifiers"`
+	FirstSeenAt   string              `json:"first_seen_at,omitempty"`
+	LastSeenAt    string              `json:"last_seen_at,omitempty"`
+	LastEngagedAt *string             `json:"last_engaged_at"`
+	Consent       ContactConsent      `json:"consent"`
+	CreatedAt     string              `json:"created_at,omitempty"`
+	UpdatedAt     string              `json:"updated_at,omitempty"`
 }
 
 // ContactIdentifier is one email, external_id or phone a contact is
@@ -1195,11 +1198,14 @@ type ContactUpsertInput struct {
 }
 
 // ContactUpdateInput is the PATCH body. A nil field is left alone; a
-// pointer to "" clears it.
+// pointer to "" clears it. Traits merge into the contact's traits
+// (haij#2605): each key sent is set, a key sent as null is removed, a
+// nested object is replaced whole, and every other key stays.
 type ContactUpdateInput struct {
-	DisplayName     *string `json:"display_name,omitempty"`
-	Phone           *string `json:"phone,omitempty"`
-	PreferredLocale *string `json:"preferred_locale,omitempty"`
+	DisplayName     *string        `json:"display_name,omitempty"`
+	Phone           *string        `json:"phone,omitempty"`
+	PreferredLocale *string        `json:"preferred_locale,omitempty"`
+	Traits          map[string]any `json:"traits,omitempty"`
 }
 
 // ConsentGrantInput is an attested email_marketing grant. Acknowledged
@@ -1286,7 +1292,31 @@ func (c *Client) UpsertContact(ctx context.Context, in ContactUpsertInput) (cont
 	return &wrap.Data, status == http.StatusCreated, nil
 }
 
-// UpdateContact patches a contact's display name, phone or locale.
+// AddContactTag puts the company's tag of that name, in any letter case,
+// on a contact; a new name creates the tag (haij#2605). created is true
+// on 201 (the contact did not carry it), false on 200 (it did, and
+// nothing was written). A name haij cannot take is 422.
+func (c *Client) AddContactTag(ctx context.Context, contactID, name string) (contact *Contact, created bool, err error) {
+	body := map[string]any{"tag": map[string]string{"name": name}}
+	var wrap struct {
+		Data Contact `json:"data"`
+	}
+	status, err := c.doStatus(ctx, "POST", "/api/v1/contacts/"+url.PathEscape(contactID)+"/tags", nil, body, "", &wrap)
+	if err != nil {
+		return nil, false, err
+	}
+	return &wrap.Data, status == http.StatusCreated, nil
+}
+
+// RemoveContactTag takes the tag of that name, in any letter case, off a
+// contact. haij answers 204 whether or not the contact carried it, and
+// the tag itself stays (haij#2605).
+func (c *Client) RemoveContactTag(ctx context.Context, contactID, name string) error {
+	return c.do(ctx, "DELETE", "/api/v1/contacts/"+url.PathEscape(contactID)+"/tags/"+url.PathEscape(name), nil, nil, "", nil)
+}
+
+// UpdateContact patches a contact's display name, phone, locale or
+// traits.
 func (c *Client) UpdateContact(ctx context.Context, id string, in ContactUpdateInput) (*Contact, error) {
 	body := map[string]any{"contact": in}
 	var wrap struct {
@@ -1632,7 +1662,15 @@ func (c *Client) doStatus(ctx context.Context, method, path string, query url.Va
 	if err != nil {
 		return 0, fmt.Errorf("client: invalid base_url: %w", err)
 	}
-	endpoint.Path = strings.TrimRight(endpoint.Path, "/") + path
+	// path arrives escaped (each segment through url.PathEscape). Set as
+	// Path alone it would be escaped again on the wire: a tag named
+	// "VIP customers" would reach haij as "VIP%20customers" (#64).
+	rawPath := strings.TrimRight(endpoint.EscapedPath(), "/") + path
+	unescaped, err := url.PathUnescape(rawPath)
+	if err != nil {
+		return 0, fmt.Errorf("client: invalid path %q: %w", path, err)
+	}
+	endpoint.Path, endpoint.RawPath = unescaped, rawPath
 	if query != nil {
 		endpoint.RawQuery = query.Encode()
 	}

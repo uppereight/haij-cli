@@ -395,3 +395,21 @@ func TestCreateTemplateToolUseCompanyLayout(t *testing.T) {
 		t.Errorf("keys did not follow use_company_layout: %q %q %q", r[0].Key, r[1].Key, r[2].Key)
 	}
 }
+
+// TestUpdateContactToolTraits pins #64: traits is sent as an object with
+// its nulls; traits alone is enough, {} alone is not.
+func TestUpdateContactToolTraits(t *testing.T) {
+	h, seen := handlerAgainst(t, 200, `{"data":{"id":"c1","tags":["VIP"],"traits":{"plan":"team"}}}`)
+	_, err := h(context.Background(), "haij_update_contact", map[string]any{"contact_id": "c1", "traits": map[string]any{"plan": "team", "trial": nil}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	traits, _ := seen()[0].Body["contact"]["traits"].(map[string]any)
+	if v, has := traits["trial"]; !has || v != nil || traits["plan"] != "team" {
+		t.Errorf("body = %v", seen()[0].Body)
+	}
+	_, err = h(context.Background(), "haij_update_contact", map[string]any{"contact_id": "c1", "traits": map[string]any{}})
+	if codeOf(err) != "validation_failed" || len(seen()) != 1 {
+		t.Errorf("traits {}: err = %v, requests = %d", err, len(seen()))
+	}
+}

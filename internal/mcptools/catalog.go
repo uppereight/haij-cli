@@ -432,7 +432,7 @@ var tools = []Tool{
 				"phone":            {"type": "string", "maxLength": 64},
 				"display_name":     {"type": "string", "maxLength": 255},
 				"preferred_locale": {"type": "string"},
-				"traits":           {"type": "object", "description": "Free-form attributes, set on creation only."}
+				"traits":           {"type": "object", "description": "Free-form attributes, set when the contact is created; change them later with haij_update_contact."}
 			},
 			"anyOf": [{"required": ["email"]}, {"required": ["external_id"]}, {"required": ["phone"]}],
 			"additionalProperties": false
@@ -442,7 +442,7 @@ var tools = []Tool{
 		Name:        "haij_update_contact",
 		Title:       "Update contact",
 		Annotations: Annotations{Title: "Update contact", IdempotentHint: true, OpenWorldHint: true},
-		Description: "Changes a contact's display_name, phone or preferred_locale (needs the contacts scope). Only the fields given change; an empty string clears one.",
+		Description: "Changes a contact's display_name, phone or preferred_locale, or merges traits into its traits (needs the contacts scope). Only the fields given change; an empty string clears one. traits merges: a key sent is set, a key sent as null is removed, a nested object is replaced whole, every other key stays. traits cannot hold display_name or preferred_locale (send them as fields of their own) and are at most 1 MiB as JSON once merged.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["contact_id"],
@@ -450,7 +450,8 @@ var tools = []Tool{
 				"contact_id":       {"type": "string", "description": "Contact uuid (v7)."},
 				"display_name":     {"type": "string", "maxLength": 255},
 				"phone":            {"type": "string", "maxLength": 64},
-				"preferred_locale": {"type": "string"}
+				"preferred_locale": {"type": "string"},
+				"traits":           {"type": "object", "description": "Merged into the contact's traits; a key whose value is null is removed."}
 			},
 			"additionalProperties": false
 		}`),

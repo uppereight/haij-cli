@@ -282,6 +282,8 @@ func entryFunc(name string) string {
 		"haij forms fields remove":       "formscmd.runFieldsRemove",
 		"haij contacts consent grant":    "contactscmd.runConsentGrant",
 		"haij contacts consent withdraw": "contactscmd.runConsentWithdraw",
+		"haij contacts tag add":          "contactscmd.runTagAdd",
+		"haij contacts tag remove":       "contactscmd.runTagRemove",
 		"haij link":                      "linkcmd.Run",
 		"haij doctor":                    "doctorcmd.Run",
 		"haij listen":                    "listencmd.RunWith",

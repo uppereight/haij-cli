@@ -11,7 +11,10 @@
 //	haij contacts get <id>                                            [--json]
 //	haij contacts upsert   [--email E] [--external-id X] [--phone P]
 //	                       [--name N] [--locale L] [--traits '<json>'] [--json]
-//	haij contacts update <id> [--name N] [--phone P] [--locale L]     [--json]
+//	haij contacts update <id> [--name N] [--phone P] [--locale L]
+//	                       [--traits '<json>']                        [--json]
+//	haij contacts tag add <id> <name>                                 [--json]
+//	haij contacts tag remove <id> <name>                              [--json]
 //	haij contacts consent grant <id> --basis B --statement S --obtained-at T
 //	                       --acknowledge [--ip IP] [--user-agent UA] [--json]
 //	haij contacts consent withdraw <id>                               [--json]
@@ -69,6 +72,22 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 		run = func(res cmdutil.Resolved) int { return runUpsert(res.Client, rest, stdout, stderr, jsonMode) }
 	case "update":
 		run = func(res cmdutil.Resolved) int { return runUpdate(res.Client, rest, stdout, stderr, jsonMode) }
+	case "tag":
+		if len(rest) == 0 || cmdutil.IsHelpFlag(rest[0]) {
+			fmt.Fprint(stdout, helpText)
+			return 0
+		}
+		sub := rest[0]
+		rest = rest[1:]
+		switch sub {
+		case "add":
+			run = func(res cmdutil.Resolved) int { return runTagAdd(res.Client, rest, stdout, stderr, jsonMode) }
+		case "remove":
+			run = func(res cmdutil.Resolved) int { return runTagRemove(res.Client, rest, stdout, stderr, jsonMode) }
+		default:
+			fmt.Fprintf(stderr, "haij contacts tag: unknown subcommand %q\n", sub)
+			return 2
+		}
 	case "consent":
 		if len(rest) == 0 || cmdutil.IsHelpFlag(rest[0]) {
 			fmt.Fprint(stdout, helpText)
@@ -242,9 +261,9 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 		return 0
 	}
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tEMAIL\tNAME\tEMAIL_MARKETING")
+	fmt.Fprintln(tw, "ID\tEMAIL\tNAME\tEMAIL_MARKETING\tTAGS")
 	for _, ct := range page.Data {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", safe(ct.ID), str(ct.Email), str(ct.DisplayName), safe(ct.Consent.EmailMarketing))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", safe(ct.ID), str(ct.Email), str(ct.DisplayName), safe(ct.Consent.EmailMarketing), tagList(ct.Tags))
 	}
 	_ = tw.Flush()
 	if page.HasMore {
@@ -365,6 +384,7 @@ func runUpsert(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 
 func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
 	id := ""
+	traitsRaw := ""
 	in := client.ContactUpdateInput{}
 	set := func(dst **string, v string) { *dst = &v }
 	for i := 0; i < len(args); i++ {
@@ -385,6 +405,11 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 			i++
 		case strings.HasPrefix(a, "--locale="):
 			set(&in.PreferredLocale, strings.TrimPrefix(a, "--locale="))
+		case a == "--traits" && i+1 < len(args):
+			traitsRaw = args[i+1]
+			i++
+		case strings.HasPrefix(a, "--traits="):
+			traitsRaw = strings.TrimPrefix(a, "--traits=")
 		case a == "--id" && i+1 < len(args):
 			id = args[i+1]
 			i++
@@ -398,8 +423,20 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 		env := envelope.Failure("missing_contact_id", "haij contacts update requires <contact_id>", nil)
 		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
 	}
-	if in.DisplayName == nil && in.Phone == nil && in.PreferredLocale == nil {
-		env := envelope.Failure("nothing_to_update", "haij contacts update needs --name, --phone or --locale (an empty value clears the field)", nil)
+	// --traits merges (haij#2605): a key sent is set, a key sent as null
+	// is removed, a nested object is replaced whole, the rest stay. {}
+	// changes nothing, so it counts as no --traits.
+	if traitsRaw != "" {
+		if err := json.Unmarshal([]byte(traitsRaw), &in.Traits); err != nil || in.Traits == nil {
+			env := envelope.Failure("validation_failed", "--traits must be a JSON object, e.g. '{\"plan\":\"pro\",\"old_key\":null}' (null removes a key)", nil)
+			return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
+		}
+		if len(in.Traits) == 0 {
+			in.Traits = nil
+		}
+	}
+	if in.DisplayName == nil && in.Phone == nil && in.PreferredLocale == nil && in.Traits == nil {
+		env := envelope.Failure("nothing_to_update", "haij contacts update needs --name, --phone, --locale (an empty value clears the field) or --traits (a JSON object; null removes a key)", nil)
 		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
 	}
 	ct, err := c.UpdateContact(context.Background(), id, in)
@@ -407,6 +444,76 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 		return emitError(err, stdout, stderr, jsonMode)
 	}
 	return emitContact(ct, fmt.Sprintf("Updated contact %s", ct.ID), stdout, jsonMode)
+}
+
+// tagArgs reads `<contact_id> <name>` for contacts tag add and remove. A
+// name with a space is one shell word only when quoted; a third word is
+// refused rather than dropped, so an unquoted "VIP customers" never
+// tags the contact "VIP".
+func tagArgs(verb string, args []string, stdout, stderr io.Writer, jsonMode bool) (id, name string, exit int, ok bool) {
+	var pos []string
+	for _, a := range args {
+		if !strings.HasPrefix(a, "--") {
+			pos = append(pos, a)
+		}
+	}
+	usage := fmt.Sprintf("haij contacts tag %s <contact_id> <name>", verb)
+	switch {
+	case len(pos) == 0:
+		env := envelope.Failure("missing_contact_id", usage+": <contact_id> is missing", nil)
+		return "", "", cmdutil.Emit(env, stdout, stderr, jsonMode, 2), false
+	case len(pos) == 1 || strings.TrimSpace(pos[1]) == "":
+		env := envelope.Failure("missing_tag_name", usage+": <name> is missing", nil)
+		return "", "", cmdutil.Emit(env, stdout, stderr, jsonMode, 2), false
+	case len(pos) > 2:
+		env := envelope.Failure("validation_failed", usage+": too many arguments; quote a tag name that has spaces", nil)
+		return "", "", cmdutil.Emit(env, stdout, stderr, jsonMode, 2), false
+	}
+	return pos[0], pos[1], 0, true
+}
+
+// runTagAdd puts a tag on a contact by name (haij#2605). haij reuses the
+// company's tag of that name in any letter case and creates a new one
+// otherwise; 200 means the contact already carried it.
+func runTagAdd(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	id, name, exit, ok := tagArgs("add", args, stdout, stderr, jsonMode)
+	if !ok {
+		return exit
+	}
+	ct, created, err := c.AddContactTag(context.Background(), id, name)
+	if err != nil {
+		return emitError(err, stdout, stderr, jsonMode)
+	}
+	summary := fmt.Sprintf("Tagged contact %s with %q", ct.ID, name)
+	if !created {
+		summary = fmt.Sprintf("Contact %s already had the tag %q; nothing changed", ct.ID, name)
+	}
+	return emitContact(ct, summary, stdout, jsonMode)
+}
+
+// runTagRemove takes a tag off a contact by name. haij answers 204
+// whether or not the contact carried it, and keeps the tag itself.
+func runTagRemove(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	id, name, exit, ok := tagArgs("remove", args, stdout, stderr, jsonMode)
+	if !ok {
+		return exit
+	}
+	if err := c.RemoveContactTag(context.Background(), id, name); err != nil {
+		return emitError(err, stdout, stderr, jsonMode)
+	}
+	summary := fmt.Sprintf("Contact %s no longer carries the tag %q (in any letter case); the tag itself stays", id, name)
+	if jsonMode {
+		env := envelope.Success(
+			map[string]string{"contact_id": id, "tag": name},
+			summary,
+			[]envelope.Breadcrumb{{Action: "fetch contact", Cmd: fmt.Sprintf("haij contacts get %s", id)}},
+		)
+		b, _ := envelope.Render(env)
+		fmt.Fprintln(stdout, string(b))
+		return 0
+	}
+	fmt.Fprintln(stdout, safe(summary))
+	return 0
 }
 
 func runConsentGrant(c *client.Client, profileName string, args []string, stdout, stderr io.Writer, jsonMode bool) int {
@@ -553,6 +660,8 @@ func emitContact(ct *client.Contact, summary string, stdout io.Writer, jsonMode 
 	fmt.Fprintf(stdout, "name:             %s\n", str(ct.DisplayName))
 	fmt.Fprintf(stdout, "preferred_locale: %s\n", str(ct.PreferredLocale))
 	fmt.Fprintf(stdout, "email_marketing:  %s\n", safe(ct.Consent.EmailMarketing))
+	fmt.Fprintf(stdout, "tags:             %s\n", tagList(ct.Tags))
+	fmt.Fprintf(stdout, "traits:           %s\n", traitsLine(ct.Traits))
 	ids := make([]string, 0, len(ct.Identifiers))
 	for _, x := range ct.Identifiers {
 		ids = append(ids, safe(x.Kind)+"="+safe(x.Value))
@@ -586,6 +695,32 @@ func emitError(err error, stdout, stderr io.Writer, jsonMode bool) int {
 	return cmdutil.EmitClientError(&e, stdout, stderr, jsonMode, nil)
 }
 
+// tagList renders a contact's tags for the terminal: "-" for none.
+func tagList(tags []string) string {
+	if len(tags) == 0 {
+		return "-"
+	}
+	out := make([]string, len(tags))
+	for i, t := range tags {
+		out[i] = safe(t)
+	}
+	return strings.Join(out, ", ")
+}
+
+// traitsLine renders a contact's traits as one line of JSON ("-" for
+// none). encoding/json escapes control characters; safe catches the
+// bidi overrides it leaves.
+func traitsLine(traits map[string]any) string {
+	if len(traits) == 0 {
+		return "-"
+	}
+	b, err := json.Marshal(traits)
+	if err != nil {
+		return "-"
+	}
+	return safe(string(b))
+}
+
 // str renders a nullable server field for the terminal. Contact fields
 // can be typed by anyone into a public form, so every one goes through
 // cmdutil.TerminalSafe.
@@ -614,7 +749,15 @@ Subcommands:
   count              Count the contacts the same filters match (every contact without one)
   get                Fetch a contact with its identifiers and consent state
   upsert             Find or create a contact by --email, --external-id or --phone
-  update             Change a contact's --name, --phone or --locale ("" clears)
+  update             Change a contact's --name, --phone or --locale ("" clears), or merge
+                     --traits '<json object>' into its traits: a key sent is set, a key sent
+                     as null is removed ('{"old_key":null}'), a nested object is replaced
+                     whole, every other key stays
+  tag add            Put a tag on a contact by name: <contact_id> <name> (quote a name with
+                     spaces). Any letter case reuses the company's tag; a new name creates
+                     it (1-50 characters). Needs the write scope too
+  tag remove         Take a tag off a contact by name, in any letter case; the tag itself
+                     stays. Succeeds whether or not the contact carried it
   consent grant      Record an attested email_marketing grant (--basis, --statement,
                      --obtained-at and an explicit --acknowledge)
   consent withdraw   Withdraw email_marketing consent (idempotent)

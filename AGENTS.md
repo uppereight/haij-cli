@@ -27,8 +27,9 @@ gofmt -l -s .                 # must print nothing
 go vet ./...
 ```
 
-CI (`.github/workflows/ci.yml`) runs gofmt, vet, build and test on every push and PR.
-Nothing else is gated. There is no dev server.
+CI (`.github/workflows/ci.yml`) runs gofmt, vet, build and test on every push and PR,
+and its `haij-spec` job diffs the field-type snapshot with haij's live spec (also
+daily). Nothing else is gated. There is no dev server.
 
 ## Layout
 
@@ -49,6 +50,7 @@ Nothing else is gated. There is no dev server.
 - `internal/mcpserve/`, `internal/mcptools/` — the JSON-RPC stdio server and its
   tool catalogue.
 - `internal/catalog/` — the `haij commands --json` catalogue.
+- `internal/fieldtypes/` — the form field types, a snapshot of haij's OpenAPI spec (#2).
 - `internal/skill/SKILL.md` — the agent-facing manual, embedded into the binary and
   printed by `haij --help --agent`.
 - Add-ons: a command `main.go` does not know runs `haij-<name>` from PATH
@@ -70,15 +72,18 @@ Nothing else is gated. There is no dev server.
   and does nothing once the state changed in between (#47). Every write that can
   send a key passes `client.WithResponseInfo` and marks a replay through
   `cmdutil.Replay`.
-- **One table here copies a Ruby constant in the Rails repo by hand** and drifts:
-  the field-type list in `internal/mcptools/catalog.go` (the `type` enum of
-  `haij_add_field` / `haij_update_field`) and `internal/formscmd/fields.go`
-  (`FormField::FIELD_TYPES`). Tests compare it with haij `origin/main` when a
-  haij checkout sits beside this repo (`../haij`, or `HAIJ_REPO_DIR`; ref
-  `HAIJ_REF`); without one they skip, so CI here never runs them. Run the suite
-  with the sibling checkout fetched before a release. The MCP tool catalogue as a
-  whole used to mirror `Haij::McpToolBuilder`; it now leads and is not kept in
-  parity.
+- **The form field types are a snapshot of haij's spec, never a hand copy.**
+  `internal/fieldtypes/field_types.txt` holds the `FormField.type` enum of
+  https://app.haij.eu/openapi.yaml (haij pins it to `FormField::FIELD_TYPES`);
+  the `type` enum of `haij_add_field` / `haij_update_field` and
+  `haij forms fields --help` are built from it. CI's `haij-spec` job diffs it with
+  the live spec on every push, PR and once a day, and fails with the refresh
+  command (`HAIJ_UPDATE_SNAPSHOT=1`). Do not edit the file by hand; after a
+  refresh, add any new type to `SKILL.md`'s field-type paragraph (a test checks).
+  With a haij checkout beside this repo (`../haij`, or an absolute
+  `HAIJ_REPO_DIR`; ref `HAIJ_REF`) the suite also compares the snapshot with the
+  checkout's spec and Ruby constant. The MCP tool catalogue as a whole used to
+  mirror `Haij::McpToolBuilder`; it now leads and is not kept in parity.
 - **Tests never hit a real server.** Every command test spins up `httptest.Server`
   fixtures. `internal/idemfake` puts haij's Idempotency-Key cache (replay by key,
   method, path and body as 200; 409 on another body) in front of one. A green suite

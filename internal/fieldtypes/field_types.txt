@@ -1,0 +1,33 @@
+# The form builder's field types, as haij's OpenAPI spec lists them: the
+# enum of FormField.type (and of field_type on the field create and update
+# requests), which haij pins to FormField::FIELD_TYPES (haij #2570).
+# Snapshot of https://app.haij.eu/openapi.yaml; CI compares it with the
+# live spec on every push and once a day.
+#
+# Do not edit by hand. Refresh it from the spec:
+#   HAIJ_OPENAPI_URL=https://app.haij.eu/openapi.yaml HAIJ_UPDATE_SNAPSHOT=1 \
+#     go test -count=1 -run TestSnapshotMatchesSpec ./internal/fieldtypes
+short_text
+long_text
+name
+number
+email
+phone
+date
+multiple_choice
+dropdown
+checkbox
+radio
+consent
+file_upload
+rating
+likert_scale
+heading
+paragraph
+image
+divider
+spacer
+hidden
+columns
+button
+calculated

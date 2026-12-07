@@ -210,6 +210,23 @@ haij entries create --form-id <form_id> \
   --external-id ext_001 --json
 ```
 
+haij checks the answers against the form's fields before it stores
+anything, as the public form checks a respondent: every required field the
+form's conditions show needs an answer; every key must be an answerable field
+of the form (no layout fields, no `<id>_other`: an "other" answer is the text
+itself); a `dropdown` or `radio` value is one of its options (or any text when
+it allows "other"); `checkbox` and `multiple_choice` take a list of options;
+only those two and `consent` take a list; `rating` is 1 to its `max_stars`;
+`date` is `YYYY-MM-DD` within its bounds; `number`, `email` and `phone` must
+be well formed; `file_upload` cannot be sent (so a form with a required one
+takes no entries over the API); `calculated` is ignored. A refusal exits 1
+with `validation_failed` and `error.details` mapping each field id (or the
+unknown key, or `response_data`) to its messages:
+`{"<field_id>": ["is required"], "<email_field_id>": ["is not a valid email address"]}`.
+A person sees one `<field id>: <message>` line each. Nothing is stored (no
+webhook, email or workflow) and the refusal is not kept under the
+Idempotency-Key, so send the corrected `--data` straight away.
+
 ### `workflows` — manage automation pipelines
 
 ```bash

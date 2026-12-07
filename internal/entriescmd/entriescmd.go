@@ -17,6 +17,7 @@ package entriescmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -302,7 +303,7 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	}
 	entry, err := c.CreateEntry(client.WithResponseInfo(context.Background(), &replay.Info), in, idempotencyKey)
 	if err != nil {
-		return cmdutil.EmitClientError(err, stdout, stderr, jsonMode, []envelope.Breadcrumb{
+		return cmdutil.EmitClientError(withAnswerErrors(err, jsonMode), stdout, stderr, jsonMode, []envelope.Breadcrumb{
 			{Action: "list form fields", Cmd: fmt.Sprintf("haij forms get %s", in.FormID)},
 			{Action: "diagnose", Cmd: "haij doctor"},
 		})
@@ -324,6 +325,30 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	replay.Note(stderr)
 	fmt.Fprintf(stdout, "Created entry %s (form %s)\n", entry.ID, entry.FormID)
 	return 0
+}
+
+// withAnswerErrors gives a person each answer haij refused (haij#2598),
+// one "<field id>: <message>" line apiece under the message: details
+// are keyed by field id, by a key the form does not have, or by
+// response_data for the body as a whole. A refused entry is not stored
+// and not kept under its Idempotency-Key, so the corrected --data can be
+// sent at once. --json keeps error.details as haij sent it.
+func withAnswerErrors(err error, jsonMode bool) error {
+	var apiErr *client.APIError
+	if jsonMode || !errors.As(err, &apiErr) || apiErr.Status != 422 {
+		return err
+	}
+	lines := cmdutil.FieldErrorLines(cmdutil.PickDetails(apiErr.Details))
+	if len(lines) == 0 {
+		return err
+	}
+	e := *apiErr
+	e.Message = strings.TrimSpace(apiErr.Message) + " Nothing was stored; correct --data and send it again."
+	for _, line := range lines {
+		// The keys can be ones the caller made up: one safe line each.
+		e.Message += "\n  " + cmdutil.TerminalSafe(line)
+	}
+	return &e
 }
 
 func renderEntriesTable(out io.Writer, entries []client.Entry) {

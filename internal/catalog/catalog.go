@@ -304,7 +304,7 @@ var catalog = []Command{
 			profileFlag,
 			jsonFlag,
 		},
-		Summary:    "Submit an entry to a published form; like a web submission it fires the entry.created webhooks, the form's notification and confirmation emails and its workflows. A repeat with the same --form-id, --external-id and --data within 24 hours returns the first entry, marked replayed: true (Idempotency-Key). haij does not store the external id.",
+		Summary:    "Submit an entry to a published form; like a web submission it fires the entry.created webhooks, the form's notification and confirmation emails and its workflows. A repeat with the same --form-id, --external-id and --data within 24 hours returns the first entry, marked replayed: true (Idempotency-Key). haij does not store the external id. haij checks the answers against the form's fields first; a refusal is validation_failed (exit 1) with error.details keyed by field id, and stores nothing.",
 		Effect:     EffectWrite,
 		External:   true,
 		Idempotent: true,

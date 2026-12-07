@@ -248,7 +248,7 @@ var tools = []Tool{
 		Name:        "haij_create_entry",
 		Title:       "Submit entry",
 		Annotations: Annotations{Title: "Submit entry", DestructiveHint: true, OpenWorldHint: true},
-		Description: "Submits an entry to a form. `data` maps field_id → value. Pass external_id to make a retry safe: the same form_id, external_id and data within 24 hours returns the first entry instead of creating another. haij does not store external_id, and without it every call creates an entry.",
+		Description: "Submits an entry to a published form. `data` maps field_id → value (haij_get_form lists the fields). haij checks the answers against the fields first, as the public form does: every required field the form's conditions show needs an answer, every key must be an answerable field of the form, and each value must be one its control would offer (an option of a dropdown, radio, checkbox or multiple_choice; a list only for checkbox, multiple_choice and consent; rating 1 to max_stars; date as YYYY-MM-DD; number, email and phone well formed; no file_upload; calculated is ignored). A refusal is validation_failed (422) with details mapping each field id, unknown key or response_data to its messages, e.g. {\"<field_id>\": [\"is required\"]}; nothing is stored, so correct data and call again. Pass external_id to make a retry safe: the same form_id, external_id and data within 24 hours returns the first entry instead of creating another. haij does not store external_id, and without it every call creates an entry.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["form_id", "data"],

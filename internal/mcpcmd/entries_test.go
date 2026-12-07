@@ -102,6 +102,24 @@ func TestCreateEntryToolKey(t *testing.T) {
 	}
 }
 
+// TestCreateEntryToolAnswerErrors: haij#2598's refusal reaches the agent
+// as validation_failed with the details object keyed by field id.
+func TestCreateEntryToolAnswerErrors(t *testing.T) {
+	h, _ := handlerAgainst(t, 422, `{"error":{"code":"validation_failed","message":"Entry validation failed.","details":{"f-name":["is required"]}}}`)
+	_, err := h(context.Background(), "haij_create_entry", map[string]any{"form_id": "fm1", "data": map[string]any{}})
+	if codeOf(err) != "validation_failed" {
+		t.Fatalf("err = %v, want validation_failed", err)
+	}
+	d, _ := err.(interface{ Details() any })
+	if d == nil {
+		t.Fatalf("error carries no details: %T", err)
+	}
+	m, _ := d.Details().(map[string]any)
+	if msgs, _ := m["f-name"].([]any); len(msgs) != 1 || msgs[0] != "is required" {
+		t.Errorf("details = %v", d.Details())
+	}
+}
+
 // TestGetEntryToolKeepsEmptyAnswers: an entry with no answers still has
 // response_data in structuredContent, as {}.
 func TestGetEntryToolKeepsEmptyAnswers(t *testing.T) {

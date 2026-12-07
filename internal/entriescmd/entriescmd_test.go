@@ -356,6 +356,54 @@ func TestEntriesCreateValidationError(t *testing.T) {
 	}
 }
 
+// TestEntriesCreateAnswerErrors pins haij#2598's refusal: error.details
+// keyed by field id (or the key sent, or response_data). --json keeps the
+// object as sent; a person gets one "<key>: <message>" line each, sorted,
+// with a control character in a made-up key made safe.
+func TestEntriesCreateAnswerErrors(t *testing.T) {
+	formID := "00000000-0000-7000-8000-000000000333"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"error":{"code":"validation_failed","message":"Entry validation failed.",` +
+			`"details":{"f-email":["is not a valid email address"],"f-name":["is required"],"bo\u001bgus":["is not a field of this form"]}}}`))
+	}))
+	defer srv.Close()
+	configHome(t)
+	writeProfile(t, srv.URL, "test-token")
+
+	var stdout, stderr bytes.Buffer
+	exit := RunWith([]string{"create", "--form-id", formID, "--data", `{"f-email":"nope"}`, "--json"},
+		"", false, &stdout, &stderr, stubFactory(srv))
+	if exit != 1 {
+		t.Errorf("--json exit = %d, want 1", exit)
+	}
+	var env map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
+		t.Fatalf("parse envelope: %v\n%s", err, stdout.String())
+	}
+	errObj := env["error"].(map[string]any)
+	details, _ := errObj["details"].(map[string]any)
+	if msgs, _ := details["f-name"].([]any); len(msgs) != 1 || msgs[0] != "is required" {
+		t.Errorf("error.details = %v", errObj["details"])
+	}
+	if errObj["message"] != "Entry validation failed." {
+		t.Errorf("--json message changed: %q", errObj["message"])
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	exit = RunWith([]string{"create", "--form-id", formID, "--data", `{"f-email":"nope"}`},
+		"", false, &stdout, &stderr, stubFactory(srv))
+	want := "haij: Entry validation failed. Nothing was stored; correct --data and send it again.\n" +
+		"  bo?gus: is not a field of this form\n" +
+		"  f-email: is not a valid email address\n" +
+		"  f-name: is required\n"
+	if exit != 1 || stderr.String() != want {
+		t.Errorf("human exit=%d stderr:\n%s\nwant:\n%s", exit, stderr.String(), want)
+	}
+}
+
 // TestEntriesCreateMissingData — --data omitted is a client-side
 // validation error before any network round-trip.
 func TestEntriesCreateMissingData(t *testing.T) {

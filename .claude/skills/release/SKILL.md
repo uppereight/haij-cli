@@ -43,6 +43,8 @@ The script stops at the first failure and says which step failed.
 
 - **Before step 3 (tag):** nothing was published. Fix the cause and run it
   again.
-- **After the tag was pushed:** do not tag again. Finish the remaining steps
-  (4 build, 5 verify, 6 formula PR, 7 install) by hand, the way the script does
-  them, and say in the report which steps you did by hand.
+- **After the tag was pushed:** never tag again. Fix the cause, then run it
+  again with the same version and `--resume`. It takes the pushed tag's
+  commit, skips the checks and the tag, and finishes the build wait,
+  verification, formula PR (reused if open, skipped if main has it already)
+  and install. Say in the report that it was resumed, and why.

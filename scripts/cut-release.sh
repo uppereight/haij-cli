@@ -24,6 +24,11 @@
 #   scripts/cut-release.sh                # next patch version
 #   scripts/cut-release.sh 0.14.0         # a given version
 #   scripts/cut-release.sh --dry-run      # steps 1 and 2 only
+#   scripts/cut-release.sh 0.13.6 --resume
+#                                         # after a stop past step 3: take
+#                                         # the pushed tag's commit, skip
+#                                         # steps 2 and 3, finish the rest
+#                                         # (a merged formula is skipped)
 #
 # Environment:
 #   HAIJ_REPO_DIR         absolute path of a haij checkout for the parity
@@ -38,12 +43,14 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
 dry_run=0
+resume=0
 version=""
 fail_usage=0
 for a in "$@"; do
   case "$a" in
     --dry-run) dry_run=1 ;;
-    -h|--help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --resume) resume=1 ;;
+    -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) fail_usage=1; echo "cut-release: unknown flag $a" >&2 ;;
     v*) version=${a#v} ;;
     *) version=$a ;;
@@ -51,6 +58,10 @@ for a in "$@"; do
 done
 
 [[ $fail_usage == 0 ]] || exit 2
+if [[ $resume == 1 && ( -z $version || $dry_run == 1 ) ]]; then
+  echo "cut-release: --resume needs the version whose tag was pushed, and no --dry-run" >&2
+  exit 2
+fi
 
 step() { printf '\n==> %s\n' "$*"; }
 fail() { printf 'cut-release: %s\n' "$*" >&2; exit 1; }
@@ -71,8 +82,16 @@ if [[ -z $version ]]; then
 fi
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || fail "version '$version' is not semver"
 tag="v$version"
-git rev-parse -q --verify "refs/tags/$tag" >/dev/null && fail "$tag exists already"
-git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1 && fail "$tag exists on origin already"
+if [[ $resume == 1 ]]; then
+  git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1 || fail "--resume: $tag is not on origin; run without --resume"
+  sha=$(git rev-list -n 1 "$tag")
+  short=${sha:0:7}
+  last=$(git tag --list 'v*' --sort=-v:refname | grep -v -x "$tag" | head -1)
+  echo "resuming:   $tag, tagged on $short; steps 2 and 3 are skipped"
+else
+  git rev-parse -q --verify "refs/tags/$tag" >/dev/null && fail "$tag exists already (after a stop past step 3, add --resume)"
+  git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1 && fail "$tag exists on origin already (after a stop past step 3, add --resume)"
+fi
 echo "release:    $tag (last: ${last:-none})"
 echo "commit:     $short  $(git log -1 --format=%s "$sha")"
 echo "since last: $(git rev-list --count "${last:-$sha}..$sha") commits"
@@ -101,34 +120,39 @@ cleanup() {
 trap cleanup EXIT
 git worktree add -q --detach "$work/src" "$sha"
 
-haij_dir=${HAIJ_REPO_DIR:-$(cd "$root/.." && pwd)/haij}
-if [[ ${HAIJ_NO_PARITY:-} != 1 ]]; then
-  [[ $haij_dir == /* ]] || fail "HAIJ_REPO_DIR must be absolute (a relative one makes the parity tests skip)"
-  [[ -f $haij_dir/app/config/routes.rb ]] || fail "no haij checkout at $haij_dir (set HAIJ_REPO_DIR, or HAIJ_NO_PARITY=1)"
-  echo "haij:       $(git -C "$haij_dir" log -1 --format='origin/main %h %cd' origin/main 2>/dev/null)"
+if [[ $resume == 1 ]]; then
+  echo "skipped: they ran before $tag was pushed"
 fi
-
-(
-  cd "$work/src"
-  bad=$(gofmt -l -s .)
-  [[ -z $bad ]] || { echo "$bad"; fail "gofmt -s lists files"; }
-  go vet ./...
-  if [[ ${HAIJ_NO_PARITY:-} == 1 ]]; then
-    CGO_ENABLED=0 go test -count=1 ./... >/dev/null
-  else
-    HAIJ_REPO_DIR=$haij_dir CGO_ENABLED=0 go test -count=1 ./... >/dev/null
-    out=$(HAIJ_REPO_DIR=$haij_dir CGO_ENABLED=0 go test -count=1 -v \
-      -run 'TestFieldTypesMatchHaij|TestFieldsHelpListsHaijTypes|TestSnapshotMatchesRuby' ./internal/... 2>&1)
-    if echo "$out" | grep -q -- '--- SKIP'; then
-      echo "$out" | grep -- '--- SKIP'
-      fail "a parity test skipped"
-    fi
+if [[ $resume == 0 ]]; then
+  haij_dir=${HAIJ_REPO_DIR:-$(cd "$root/.." && pwd)/haij}
+  if [[ ${HAIJ_NO_PARITY:-} != 1 ]]; then
+    [[ $haij_dir == /* ]] || fail "HAIJ_REPO_DIR must be absolute (a relative one makes the parity tests skip)"
+    [[ -f $haij_dir/app/config/routes.rb ]] || fail "no haij checkout at $haij_dir (set HAIJ_REPO_DIR, or HAIJ_NO_PARITY=1)"
+    echo "haij:       $(git -C "$haij_dir" log -1 --format='origin/main %h %cd' origin/main 2>/dev/null)"
   fi
-  out=$(HAIJ_OPENAPI_URL=https://app.haij.eu/openapi.yaml go test -count=1 -v \
-    -run 'TestSnapshotMatchesSpec$' ./internal/fieldtypes 2>&1) || { echo "$out"; fail "the field-type snapshot differs from the live spec"; }
-  echo "$out" | grep -q -- '--- PASS: TestSnapshotMatchesSpec' || fail "the live spec check did not run"
-) || exit 1
-echo "gofmt, vet, suite, parity and live spec: pass"
+
+  (
+    cd "$work/src"
+    bad=$(gofmt -l -s .)
+    [[ -z $bad ]] || { echo "$bad"; fail "gofmt -s lists files"; }
+    go vet ./...
+    if [[ ${HAIJ_NO_PARITY:-} == 1 ]]; then
+      CGO_ENABLED=0 go test -count=1 ./... >/dev/null
+    else
+      HAIJ_REPO_DIR=$haij_dir CGO_ENABLED=0 go test -count=1 ./... >/dev/null
+      out=$(HAIJ_REPO_DIR=$haij_dir CGO_ENABLED=0 go test -count=1 -v \
+        -run 'TestFieldTypesMatchHaij|TestFieldsHelpListsHaijTypes|TestSnapshotMatchesRuby' ./internal/... 2>&1)
+      if echo "$out" | grep -q -- '--- SKIP'; then
+        echo "$out" | grep -- '--- SKIP'
+        fail "a parity test skipped"
+      fi
+    fi
+    out=$(HAIJ_OPENAPI_URL=https://app.haij.eu/openapi.yaml go test -count=1 -v \
+      -run 'TestSnapshotMatchesSpec$' ./internal/fieldtypes 2>&1) || { echo "$out"; fail "the field-type snapshot differs from the live spec"; }
+    echo "$out" | grep -q -- '--- PASS: TestSnapshotMatchesSpec' || fail "the live spec check did not run"
+  ) || exit 1
+  echo "gofmt, vet, suite, parity and live spec: pass"
+fi
 
 if [[ $dry_run == 1 ]]; then
   step "dry run: would tag $tag on $short; stopping"
@@ -137,8 +161,12 @@ fi
 
 # ---- 3. tag -------------------------------------------------------------------
 step "3/7 tag $tag on $short"
-git tag -a "$tag" -m "haij $version" "$sha"
-git push -q origin "refs/tags/$tag"
+if [[ $resume == 1 ]]; then
+  echo "skipped: $tag is on origin"
+else
+  git tag -a "$tag" -m "haij $version" "$sha"
+  git push -q origin "refs/tags/$tag"
+fi
 
 # ---- 4. build -----------------------------------------------------------------
 step "4/7 release build"
@@ -176,29 +204,39 @@ echo "checksums, formula and binary: $got"
 # ---- 6. formula ---------------------------------------------------------------
 step "6/7 formula PR"
 branch="formula/$tag"
-(
-  cd "$work/src"
-  git checkout -q -b "$branch" "$sha"
-  cp "$dl/haij.rb" Formula/haij.rb
-  git add Formula/haij.rb
-  git commit -q -m "Formula: haij $version"
-  git push -q -u origin "$branch"
-)
-pr=$(gh pr create --base main --head "$branch" --title "Formula: haij $version" \
-  --body "The Homebrew formula for $tag, the \`haij.rb\` attached to the release. Its four sha256 sums match the release's SHA256SUMS.")
-echo "$pr"
-for _ in $(seq 1 30); do
-  gh pr checks "$pr" >/dev/null 2>&1 && break
-  gh pr checks "$pr" 2>&1 | grep -q "no checks" || break
-  sleep 10
-done
-gh pr checks "$pr" --watch --interval 15 >/dev/null || fail "formula PR checks failed: $pr"
-gh pr merge "$pr" --merge >/dev/null
-[[ $(gh pr view "$pr" --json state --jq .state) == MERGED ]] || fail "formula PR $pr did not merge"
-git push -q origin --delete "$branch" || true
-git -C "$work/src" checkout -q --detach
-git branch -D "$branch" >/dev/null 2>&1 || true
-echo "merged"
+git fetch -q origin main
+pr=""
+if git show origin/main:Formula/haij.rb | grep -q "version \"$version\""; then
+  echo "skipped: Formula/haij.rb on main is $version already"
+else
+  pr=$(gh pr list --state open --head "$branch" --json url --jq '.[0].url // ""')
+  if [[ -z $pr ]]; then
+    (
+      cd "$work/src"
+      git checkout -q -B "$branch" origin/main
+      cp "$dl/haij.rb" Formula/haij.rb
+      git add Formula/haij.rb
+      git commit -q -m "Formula: haij $version"
+      git push -q -f -u origin "$branch"
+    )
+    pr=$(gh pr create --base main --head "$branch" --title "Formula: haij $version" \
+      --body "The Homebrew formula for $tag, the \`haij.rb\` attached to the release. Its four sha256 sums match the release's SHA256SUMS.")
+  fi
+  echo "$pr"
+  # CI takes a few seconds to register; until then gh says "no checks".
+  for _ in $(seq 1 30); do
+    if out=$(gh pr checks "$pr" 2>&1); then break; fi
+    [[ $out == *"no checks"* ]] || break
+    sleep 10
+  done
+  gh pr checks "$pr" --watch --interval 15 >/dev/null || fail "formula PR checks failed: $pr"
+  gh pr merge "$pr" --merge >/dev/null
+  [[ $(gh pr view "$pr" --json state --jq .state) == MERGED ]] || fail "formula PR $pr did not merge"
+  git push -q origin --delete "$branch" 2>/dev/null || true
+  git -C "$work/src" checkout -q --detach
+  git branch -D "$branch" >/dev/null 2>&1 || true
+  echo "merged"
+fi
 
 # ---- 7. install ---------------------------------------------------------------
 step "7/7 install"
@@ -216,5 +254,5 @@ fi
 step "released $tag"
 echo "commit:   $sha"
 echo "release:  $(gh release view "$tag" --json url --jq .url)"
-echo "formula:  $pr (merged)"
+echo "formula:  ${pr:-already on main} (merged)"
 echo "binary:   $got"

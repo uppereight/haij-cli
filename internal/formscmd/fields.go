@@ -18,6 +18,7 @@ import (
 	"github.com/uppereight/haij-cli/internal/client"
 	"github.com/uppereight/haij-cli/internal/cmdutil"
 	"github.com/uppereight/haij-cli/internal/envelope"
+	"github.com/uppereight/haij-cli/internal/fieldtypes"
 )
 
 // fieldArgs is what the field subcommands parse.
@@ -261,7 +262,7 @@ func emitField(field *client.FormField, formID, summary string, replay *cmdutil.
 	return 0
 }
 
-const fieldsHelpText = `haij forms fields — a form's fields
+var fieldsHelpText = `haij forms fields — a form's fields
 
 Subcommands:
   list     List a form's fields by position (--form-id)
@@ -275,10 +276,7 @@ Subcommands:
            conditions that use it (<field_id> --form-id)
 
 Field types:
-  short_text long_text name number email phone date multiple_choice
-  dropdown checkbox radio consent file_upload rating likert_scale hidden
-  calculated
-  Layout (collect no data): heading paragraph image divider spacer columns button
+` + fieldTypesHelp() + `
 
 Common config keys: options ["A","B"] (multiple_choice, dropdown, checkbox,
 radio), allow_other, min / max / step (number), min_date / max_date (date),
@@ -295,3 +293,29 @@ names no single numeric field, is refused (422 on config).
 
 Fields can change on published forms too; entries keep what they stored.
 `
+
+// fieldTypesHelp lists the field types from the spec snapshot
+// (internal/fieldtypes, #2): those that collect an answer, wrapped, then
+// the layout types.
+func fieldTypesHelp() string {
+	var answer, layout []string
+	for _, t := range fieldtypes.All() {
+		if fieldtypes.Layout[t] {
+			layout = append(layout, t)
+		} else {
+			answer = append(answer, t)
+		}
+	}
+	var lines []string
+	line := " "
+	for _, t := range answer {
+		if len(line)+1+len(t) > 74 {
+			lines = append(lines, line)
+			line = " "
+		}
+		line += " " + t
+	}
+	lines = append(lines, line)
+	lines = append(lines, "  Layout (collect no data): "+strings.Join(layout, " "))
+	return strings.Join(lines, "\n")
+}

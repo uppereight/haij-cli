@@ -6,8 +6,41 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/uppereight/haij-cli/internal/fieldtypes"
 	"github.com/uppereight/haij-cli/internal/haijref"
 )
+
+// TestFieldToolsEnumIsSnapshot (#2): the type enum of haij_add_field and
+// haij_update_field is the spec snapshot, whole and in order. Offline, so
+// it runs in CI; TestSnapshotMatchesSpec ties the snapshot to the spec.
+func TestFieldToolsEnumIsSnapshot(t *testing.T) {
+	want := strings.Join(fieldtypes.All(), " ")
+	found := 0
+	for _, tool := range All().Tools {
+		var schema struct {
+			Properties map[string]struct {
+				Enum []string `json:"enum"`
+			} `json:"properties"`
+		}
+		if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
+			t.Fatalf("%s: input schema is not JSON: %v", tool.Name, err)
+		}
+		if strings.Contains(string(tool.InputSchema), "__FIELD_TYPES__") {
+			t.Errorf("%s: placeholder left in the schema", tool.Name)
+		}
+		typ, ok := schema.Properties["type"]
+		if !ok || !strings.HasSuffix(tool.Name, "_field") {
+			continue
+		}
+		found++
+		if got := strings.Join(typ.Enum, " "); got != want {
+			t.Errorf("%s: type enum = %s\nwant the snapshot %s", tool.Name, got, want)
+		}
+	}
+	if found != 2 {
+		t.Errorf("checked %d field tools with a type enum, want 2 (haij_add_field, haij_update_field)", found)
+	}
+}
 
 // TestFieldTypesMatchHaij (#9, #51): the `type` enum of haij_add_field
 // and haij_update_field is a hand copy of FormField::FIELD_TYPES. A type

@@ -4,8 +4,25 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/uppereight/haij-cli/internal/fieldtypes"
 	"github.com/uppereight/haij-cli/internal/haijref"
 )
+
+// TestFieldsHelpListsSnapshot (#2): `haij forms fields --help` lists
+// every type in the spec snapshot, each once. Offline, so it runs in CI.
+func TestFieldsHelpListsSnapshot(t *testing.T) {
+	block := fieldsHelpText[strings.Index(fieldsHelpText, "Field types:"):]
+	block = block[:strings.Index(block, "\n\n")]
+	count := map[string]int{}
+	for _, w := range strings.Fields(block) {
+		count[w]++
+	}
+	for _, typ := range fieldtypes.All() {
+		if count[typ] != 1 {
+			t.Errorf("haij forms fields --help lists %q %d times, want once:\n%s", typ, count[typ], block)
+		}
+	}
+}
 
 // TestFieldsHelpListsHaijTypes (#9, #51): `haij forms fields --help`
 // lists the field types by hand; every FormField::FIELD_TYPES entry must

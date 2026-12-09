@@ -9,7 +9,12 @@
 // two are not kept in parity. TOOL_NAMES keeps the curated order.
 package mcptools
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/uppereight/haij-cli/internal/fieldtypes"
+)
 
 // Tool is a single MCP tool definition. InputSchema is rendered as
 // json.RawMessage so we can write the JSON Schema fragments inline
@@ -159,12 +164,12 @@ var tools = []Tool{
 		Title:       "Add form field",
 		Annotations: Annotations{Title: "Add form field", OpenWorldHint: true},
 		Description: "Adds a field to a form; without position it goes last. heading, paragraph, image, divider, spacer, columns and button are layout and collect no data. Choice fields (multiple_choice, dropdown, checkbox, radio) take config.options, a list of strings. A calculated field computes its value from config.formula over other answers: {{token}} names another field by its English label as a slug (\"Unit price\" is {{unit_price}}), with + - * / ( ), comparisons, AND, OR and SUM, MIN, MAX, ABS, ROUND(x, n), IF(cond, a, b); optional config.decimals (0-6, default 2), prefix, suffix, and visible (\"0\" hides it). A formula that does not parse or names no single numeric field is refused on config. Not deduplicated: pass idempotency_key to make a retry safe. Fields can be added to published forms too.",
-		InputSchema: json.RawMessage(`{
+		InputSchema: withFieldTypes(`{
 			"type": "object",
 			"required": ["form_id", "type"],
 			"properties": {
 				"form_id":         {"type": "string", "description": "Form uuid (v7)."},
-				"type":            {"type": "string", "enum": ["short_text", "long_text", "name", "number", "email", "phone", "date", "multiple_choice", "dropdown", "checkbox", "radio", "consent", "file_upload", "rating", "likert_scale", "hidden", "heading", "paragraph", "image", "divider", "spacer", "columns", "button", "calculated"]},
+				"type":            {"type": "string", "enum": ["__FIELD_TYPES__"]},
 				"label":           {"type": "string"},
 				"required":        {"type": "boolean", "description": "Defaults to false; always true for consent."},
 				"position":        {"type": "integer", "minimum": 1, "description": "1-based; omit to append."},
@@ -181,13 +186,13 @@ var tools = []Tool{
 		Title:       "Update form field",
 		Annotations: Annotations{Title: "Update form field", IdempotentHint: true, OpenWorldHint: true},
 		Description: "Changes a form field; only the arguments given change. config is MERGED into the field's current config: the keys you send replace those keys, a key set to null is removed, every other key is kept.",
-		InputSchema: json.RawMessage(`{
+		InputSchema: withFieldTypes(`{
 			"type": "object",
 			"required": ["form_id", "field_id"],
 			"properties": {
 				"form_id":     {"type": "string", "description": "Form uuid (v7)."},
 				"field_id":    {"type": "string", "description": "Field uuid (v7)."},
-				"type":        {"type": "string", "enum": ["short_text", "long_text", "name", "number", "email", "phone", "date", "multiple_choice", "dropdown", "checkbox", "radio", "consent", "file_upload", "rating", "likert_scale", "hidden", "heading", "paragraph", "image", "divider", "spacer", "columns", "button", "calculated"]},
+				"type":        {"type": "string", "enum": ["__FIELD_TYPES__"]},
 				"label":       {"type": "string"},
 				"required":    {"type": "boolean"},
 				"position":    {"type": "integer", "minimum": 1},
@@ -503,4 +508,15 @@ var tools = []Tool{
 			"additionalProperties": false
 		}`),
 	},
+}
+
+// withFieldTypes fills a schema's ["__FIELD_TYPES__"] enum with the form
+// builder's field types from the spec snapshot (internal/fieldtypes, #2),
+// so the haij_add_field and haij_update_field enums copy nothing by hand.
+func withFieldTypes(schema string) json.RawMessage {
+	types, err := json.Marshal(fieldtypes.All())
+	if err != nil {
+		panic(err)
+	}
+	return json.RawMessage(strings.Replace(schema, `["__FIELD_TYPES__"]`, string(types), 1))
 }

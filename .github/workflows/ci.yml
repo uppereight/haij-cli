@@ -8,6 +8,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Daily, so a field type haij adds shows up here even when nothing is
+  # pushed (the haij-spec job below).
+  schedule:
+    - cron: "17 6 * * *"
 
 permissions:
   contents: read
@@ -46,3 +50,32 @@ jobs:
 
       - name: go test
         run: go test -count=1 ./...
+
+  # #2: the field-type list (internal/fieldtypes/field_types.txt) is a
+  # snapshot of haij's public OpenAPI spec. This job diffs it with the
+  # live spec and fails on any difference; the failure says how to
+  # refresh it. It must run, never skip: a skip would hide drift.
+  haij-spec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: field types match https://app.haij.eu/openapi.yaml
+        env:
+          HAIJ_OPENAPI_URL: https://app.haij.eu/openapi.yaml
+        run: |
+          status=0
+          out="$(go test -count=1 -v -run 'TestSnapshotMatchesSpec$' ./internal/fieldtypes 2>&1)" || status=$?
+          echo "$out"
+          if [ $status -ne 0 ]; then exit $status; fi
+          if ! echo "$out" | grep -q -- '--- PASS: TestSnapshotMatchesSpec'; then
+            echo "::error::TestSnapshotMatchesSpec did not run and pass"
+            exit 1
+          fi

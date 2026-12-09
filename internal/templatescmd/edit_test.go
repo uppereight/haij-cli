@@ -111,7 +111,7 @@ func TestTemplatesUpdate(t *testing.T) {
 	}
 
 	// Refused before a request: nothing to change, a design that is not an
-	// object, a layout value that is not true/false, an unoffered language.
+	// object, a layout value that is not true/false.
 	for _, tc := range []struct {
 		args []string
 		code string
@@ -120,7 +120,6 @@ func TestTemplatesUpdate(t *testing.T) {
 		{[]string{"update", tplID, "--design", `{}`}, "nothing_to_update"},
 		{[]string{"update", tplID, "--design", `["x"]`}, "validation_failed"},
 		{[]string{"update", tplID, "--use-company-layout", "yes"}, "validation_failed"},
-		{[]string{"update", tplID, "--locale", "ar", "--name", "x"}, "validation_failed"},
 		{[]string{"update", "--name", "x"}, "missing_template_id"},
 		// A bare trailing --form-id is a forgotten value, not an unlink.
 		{[]string{"update", tplID, "--form-id"}, "validation_failed"},
@@ -213,7 +212,6 @@ func TestTemplatesBlocksAddUpdateMoveRemove(t *testing.T) {
 		{[]string{"blocks", "add", "--zone", "body", "--type", "text"}, "missing_template_id"},
 		{[]string{"blocks", "update", tplID, blockID}, "nothing_to_update"},
 		{[]string{"blocks", "update", tplID, blockID, "--content", `{}`}, "nothing_to_update"},
-		{[]string{"blocks", "update", tplID, blockID, "--locale", "ar", "--content", `{"a":"b"}`}, "validation_failed"},
 		{[]string{"blocks", "update", tplID, "--content", `{"a":"b"}`}, "missing_block_id"},
 		{[]string{"blocks", "move", tplID, blockID}, "validation_failed"},
 		{[]string{"blocks", "move", tplID, blockID, "--position"}, "validation_failed"},
@@ -292,14 +290,44 @@ func TestTemplatesLocalesAdd(t *testing.T) {
 		t.Errorf("200 output:\n%s", out)
 	}
 
-	for _, args := range [][]string{{"locales", "add", tplID, "ar"}, {"locales", "add", tplID, "AR"}, {"locales", "add", tplID}} {
-		exit, out, _ := run(t, srv, append(args, "--json")...)
-		if exit != 2 || envelopeOf(t, out)["error"].(map[string]any)["code"] != "validation_failed" {
-			t.Errorf("%v: exit=%d out=%s", args, exit, out)
-		}
+	exit, out, _ = run(t, srv, "locales", "add", tplID, "--json")
+	if exit != 2 || envelopeOf(t, out)["error"].(map[string]any)["code"] != "validation_failed" {
+		t.Errorf("no locale: exit=%d out=%s", exit, out)
 	}
 	if len(bodies) != 2 {
-		t.Errorf("a refused locales add reached the server: %d requests", len(bodies))
+		t.Errorf("a locales add without a locale reached the server: %d requests", len(bodies))
+	}
+}
+
+// TestTemplatesLocaleLeftToHaij: the CLI keeps no language list. `ar`
+// reaches haij, which refuses it since haij#2609 with the languages it
+// takes; a person sees them. And an edit in a language the template
+// already has goes through, whatever it is.
+func TestTemplatesLocaleLeftToHaij(t *testing.T) {
+	const refusal = `{"error":{"code":"validation_failed","message":"Unknown locale.","details":{"locale":["must be one of: en, es, fr, de, it, pt, nl, pl, sv, no, da, fi"]}}}`
+	srv, log := editFake(t, map[string]answer{
+		"POST /api/v1/email_templates/" + tplID + "/locales":            {422, refusal},
+		"PATCH /api/v1/email_templates/" + tplID:                        {200, detail("draft", "completed")},
+		"PATCH /api/v1/email_templates/" + tplID + "/blocks/" + blockID: {200, `{"data":` + blockJSON + `}`},
+	})
+	configHome(t)
+
+	exit, _, errOut := run(t, srv, "locales", "add", tplID, "ar")
+	if exit != 1 || !strings.Contains(errOut, "locale: must be one of: en, es, fr, de, it, pt, nl, pl, sv, no, da, fi") {
+		t.Errorf("ar: exit=%d stderr:\n%s", exit, errOut)
+	}
+	if r := log()[0]; r.Body["locale"] != "ar" {
+		t.Errorf("locales add sent %v", r.Body)
+	}
+
+	if exit, out, _ := run(t, srv, "update", tplID, "--locale", "ar", "--name", "x", "--json"); exit != 0 {
+		t.Errorf("update --locale ar: exit=%d out=%s", exit, out)
+	}
+	if exit, out, _ := run(t, srv, "blocks", "update", tplID, blockID, "--locale", "ar", "--content", `{"a":"b"}`, "--json"); exit != 0 {
+		t.Errorf("blocks update --locale ar: exit=%d out=%s", exit, out)
+	}
+	if got := inner(t, log()[1], "email_template")["locale"]; got != "ar" {
+		t.Errorf("update sent locale %v", got)
 	}
 }
 

@@ -138,6 +138,9 @@ haij forms get <form_id> --json
 # Create from CLI flags (a new form has no fields), then change it
 haij forms create --title "Lead capture" --json
 haij forms update <form_id> --title "Lead capture 2026" --display-mode one_per_page
+# "Save and continue later" on the respondent's device: on, then off again
+haij forms update <form_id> --save-progress-on-device
+haij forms update <form_id> --save-progress-on-device=false
 
 # Move from draft to published; prints the public link (data.widget_url)
 haij forms publish <form_id>
@@ -149,6 +152,13 @@ haij forms unpublish <form_id>
 haij forms archive <form_id>
 haij forms restore <form_id>
 ```
+
+`save_progress_on_device` (in `forms get`, `list`, `create` and `update`) says
+whether the form shows "Save and continue later", which keeps a respondent's
+answers in their own browser on that device for 30 days; it is off by default.
+`--save-progress-on-device` (or `=true`) turns it on and `=false` off, on
+`create` and `update`; left out, the stored value stays. The MCP tool
+`haij_create_form` takes `save_progress_on_device` (boolean).
 
 Every form's `embed_token` (in `forms get`, `forms list`, `forms publish` and
 `forms archive`, drafts included) is the value for `<haij-form token="…">` when

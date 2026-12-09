@@ -98,16 +98,20 @@ func (e *APIError) IsNotFound() bool {
 // JSON keys exactly so the client can decode straight into this
 // struct.
 type Form struct {
-	ID           string `json:"id"`
-	Title        string `json:"title"`
-	Description  string `json:"description"`
-	Status       string `json:"status"`
-	DisplayMode  string `json:"display_mode"`
-	PublishedAt  string `json:"published_at"`
-	FieldsCount  int    `json:"fields_count"`
-	EntriesCount int    `json:"entries_count"`
-	CreatedAt    string `json:"created_at"`
-	UpdatedAt    string `json:"updated_at"`
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Status      string `json:"status"`
+	DisplayMode string `json:"display_mode"`
+	// SaveProgressOnDevice is whether the form shows "Save and continue
+	// later", keeping a respondent's answers in their browser for 30 days
+	// (haij#2634). Off by default; false from a server older than that.
+	SaveProgressOnDevice bool   `json:"save_progress_on_device"`
+	PublishedAt          string `json:"published_at"`
+	FieldsCount          int    `json:"fields_count"`
+	EntriesCount         int    `json:"entries_count"`
+	CreatedAt            string `json:"created_at"`
+	UpdatedAt            string `json:"updated_at"`
 	// WidgetURL is the public link of a published form
 	// (https://…/w/<embed token>), null for any other status (haij#1372).
 	WidgetURL *string `json:"widget_url"`
@@ -131,6 +135,8 @@ type FormCreateInput struct {
 	Title       string `json:"title"`
 	Description string `json:"description,omitempty"`
 	DisplayMode string `json:"display_mode,omitempty"`
+	// SaveProgressOnDevice nil sends nothing (haij's default: off).
+	SaveProgressOnDevice *bool `json:"save_progress_on_device,omitempty"`
 }
 
 // Whoami is the `/api/v1/whoami` response payload.
@@ -290,6 +296,8 @@ type FormUpdateInput struct {
 	Title       *string `json:"title,omitempty"`
 	Description *string `json:"description,omitempty"`
 	DisplayMode *string `json:"display_mode,omitempty"`
+	// SaveProgressOnDevice nil keeps the stored value (haij#2634).
+	SaveProgressOnDevice *bool `json:"save_progress_on_device,omitempty"`
 }
 
 // UpdateForm patches a form's title, description or display mode.

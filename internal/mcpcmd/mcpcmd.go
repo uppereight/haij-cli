@@ -327,6 +327,9 @@ func handleCreateForm(ctx context.Context, c *client.Client, args map[string]any
 	if v, ok := args["display_mode"].(string); ok {
 		in.DisplayMode = v
 	}
+	if v, ok := args["save_progress_on_device"].(bool); ok {
+		in.SaveProgressOnDevice = &v
+	}
 	form, err := c.CreateForm(ctx, in, "")
 	if err != nil {
 		return nil, wrapAPIError(err)

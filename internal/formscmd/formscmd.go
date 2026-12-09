@@ -4,11 +4,13 @@
 //
 //	haij forms list      [--cursor <id>] [--limit N] [--include-archived] [--json]
 //	haij forms get       [<id>] [--json]
-//	haij forms create    --title <t> [--description <d>] [--display-mode <m>] [--idempotency-key K | --no-idempotency] [--json]
+//	haij forms create    --title <t> [--description <d>] [--display-mode <m>]
+//	                     [--save-progress-on-device[=true|false]] [--idempotency-key K | --no-idempotency] [--json]
 //	haij forms publish   <id> [--idempotency-key K | --no-idempotency] [--json]
 //	haij forms archive   <id> [--idempotency-key K | --no-idempotency] [--json]
 //	haij forms restore   <id> [--idempotency-key K | --no-idempotency] [--json]
-//	haij forms update    <id> [--title T] [--description D] [--display-mode M] [--json]
+//	haij forms update    <id> [--title T] [--description D] [--display-mode M]
+//	                     [--save-progress-on-device[=true|false]] [--json]
 //	haij forms fields    list|add|update|remove …  (fields.go)
 //
 // Network calls go through internal/client. JSON envelope rendering
@@ -341,6 +343,15 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	noIdempotency := false
 	rawArgs := []string{} // canonicalized for deterministic key
 
+	args, saveProgress, errMsg := takeOptionalBool(args, "--save-progress-on-device=")
+	if errMsg != "" {
+		return emit(envelope.Failure("validation_failed", errMsg, nil), stdout, stderr, jsonMode, 2)
+	}
+	if saveProgress != nil {
+		in.SaveProgressOnDevice = saveProgress
+		rawArgs = append(rawArgs, fmt.Sprintf("--save-progress-on-device=%t", *saveProgress))
+	}
+
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -403,6 +414,9 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	}
 	if in.DisplayMode != "" {
 		again += " --display-mode " + cmdutil.ShellQuote(in.DisplayMode)
+	}
+	if in.SaveProgressOnDevice != nil {
+		again += fmt.Sprintf(" --save-progress-on-device=%t", *in.SaveProgressOnDevice)
 	}
 	replay := &cmdutil.Replay{Again: again + " --no-idempotency"}
 	form, err := c.CreateForm(client.WithResponseInfo(context.Background(), &replay.Info), in, idempotencyKey)
@@ -632,6 +646,11 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 	id := ""
 	in := client.FormUpdateInput{}
 	set := func(dst **string, v string) { *dst = &v }
+	args, saveProgress, errMsg := takeOptionalBool(args, "--save-progress-on-device=")
+	if errMsg != "" {
+		return emit(envelope.Failure("validation_failed", errMsg, nil), stdout, stderr, jsonMode, 2)
+	}
+	in.SaveProgressOnDevice = saveProgress
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -662,8 +681,8 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 	if id == "" {
 		return emit(envelope.Failure("missing_form_id", "haij forms update requires <form_id>", nil), stdout, stderr, jsonMode, 2)
 	}
-	if in.Title == nil && in.Description == nil && in.DisplayMode == nil {
-		return emit(envelope.Failure("nothing_to_update", "haij forms update needs --title, --description or --display-mode", nil), stdout, stderr, jsonMode, 2)
+	if in.Title == nil && in.Description == nil && in.DisplayMode == nil && in.SaveProgressOnDevice == nil {
+		return emit(envelope.Failure("nothing_to_update", "haij forms update needs --title, --description, --display-mode or --save-progress-on-device[=false]", nil), stdout, stderr, jsonMode, 2)
 	}
 	if in.DisplayMode != nil {
 		if code := checkDisplayMode(*in.DisplayMode, stdout, stderr, jsonMode); code != 0 {
@@ -821,6 +840,42 @@ func exitForStatus(status int) int {
 // list the catalogue gives --display-mode on create and update (#50).
 var displayModes = []string{"all_on_page", "one_per_page", "hybrid"}
 
+// takeOptionalBool removes a boolean flag from args, given as its "--x="
+// literal: a bare --x means true, and --x true|false or --x=true|false
+// sets it either way (#70: --save-progress-on-device). nil when absent,
+// so nothing is sent and the stored value stays. A --x followed by
+// anything else is still true, and that word is left for the caller.
+func takeOptionalBool(args []string, flagEq string) ([]string, *bool, string) {
+	name := strings.TrimSuffix(flagEq, "=")
+	var rest []string
+	var val *bool
+	errMsg := ""
+	set := func(v string) {
+		switch v {
+		case "true", "false":
+			b := v == "true"
+			val = &b
+		default:
+			errMsg = fmt.Sprintf("%s=%q must be true or false", name, v)
+		}
+	}
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == name && i+1 < len(args) && (args[i+1] == "true" || args[i+1] == "false"):
+			set(args[i+1])
+			i++
+		case a == name:
+			set("true")
+		case strings.HasPrefix(a, flagEq):
+			set(strings.TrimPrefix(a, flagEq))
+		default:
+			rest = append(rest, a)
+		}
+	}
+	return rest, val, errMsg
+}
+
 // checkDisplayMode refuses a --display-mode haij does not take, before
 // anything is sent; 0 means it is one of displayModes.
 func checkDisplayMode(mode string, stdout, stderr io.Writer, jsonMode bool) int {
@@ -856,6 +911,7 @@ func renderFormDetail(out io.Writer, form *client.Form) {
 	fmt.Fprintf(out, "description:  %s\n", form.Description)
 	fmt.Fprintf(out, "status:       %s\n", form.Status)
 	fmt.Fprintf(out, "display_mode: %s\n", form.DisplayMode)
+	fmt.Fprintf(out, "save_progress_on_device: %t\n", form.SaveProgressOnDevice)
 	if form.PublishedAt != "" {
 		fmt.Fprintf(out, "published_at: %s\n", form.PublishedAt)
 	}
@@ -893,7 +949,8 @@ Subcommands:
   archive   Move a form to archived state
   restore   Move an archived form back to draft
   unpublish Move a published form back to draft; its public link stops answering
-  update    Change a form's --title, --description or --display-mode
+  update    Change a form's --title, --description, --display-mode or
+            --save-progress-on-device
   fields    List, add, update and remove a form's fields (haij forms fields --help)
 
 Common flags:

@@ -732,6 +732,22 @@ func TestCreateFormSendsWhatTheAPIAccepts(t *testing.T) {
 	if _, ok := schema.Properties["display_mode"]; !ok {
 		t.Errorf("haij_create_form does not advertise display_mode")
 	}
+	if _, sent := got["save_progress_on_device"]; sent {
+		t.Errorf("save_progress_on_device sent although not given: %v", got)
+	}
+	if p, ok := schema.Properties["save_progress_on_device"].(map[string]any); !ok || p["type"] != "boolean" {
+		t.Errorf("haij_create_form does not advertise save_progress_on_device as a boolean (#70): %v", schema.Properties["save_progress_on_device"])
+	}
+
+	// #70: the boolean reaches form.save_progress_on_device.
+	stdin = strings.NewReader(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"haij_create_form","arguments":{"title":"Signup","save_progress_on_device":true}}}` + "\n")
+	stdout.Reset()
+	if exit := RunServeWith(nil, "", false, stdin, &stdout, &stderr, stubFactory(srv)); exit != 0 {
+		t.Fatalf("exit=%d stderr=%s", exit, stderr.String())
+	}
+	if got["save_progress_on_device"] != true {
+		t.Errorf("POST body form = %v, want save_progress_on_device true", got)
+	}
 }
 
 // TestServeReadOnlyFlag: `haij mcp serve --read-only` starts the server

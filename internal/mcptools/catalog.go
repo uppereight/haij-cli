@@ -119,14 +119,15 @@ var tools = []Tool{
 		Name:        "haij_create_form",
 		Title:       "Create form",
 		Annotations: Annotations{Title: "Create form", OpenWorldHint: true},
-		Description: "Creates a draft form with a title, description and display mode. It starts with no fields; POST /api/v1/forms does not take them.",
+		Description: "Creates a draft form with a title, description, display mode and, optionally, \"Save and continue later\" (save_progress_on_device). It starts with no fields; POST /api/v1/forms does not take them.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["title"],
 			"properties": {
 				"title":        {"type": "string", "maxLength": 200},
 				"description":  {"type": "string"},
-				"display_mode": {"type": "string", "enum": ["all_on_page", "one_per_page", "hybrid"], "description": "How respondents page through the form; the server default applies when omitted."}
+				"display_mode": {"type": "string", "enum": ["all_on_page", "one_per_page", "hybrid"], "description": "How respondents page through the form; the server default applies when omitted."},
+				"save_progress_on_device": {"type": "boolean", "description": "Show \"Save and continue later\", which keeps a respondent's answers in their own browser on that device for 30 days. Off when omitted."}
 			},
 			"additionalProperties": false
 		}`),

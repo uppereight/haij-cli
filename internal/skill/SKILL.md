@@ -371,8 +371,10 @@ each), and a refusal changes nothing.
 - `locales add` copies the main language (name, subject, every block's copy)
   into the new language, then `update` and `blocks update` with that
   `--locale` translate it. A template that has it already is left as it is.
-  A template an app manages with no copy for that language is refused. `ar`
-  is not offered (the CLI refuses it: haij#2609). Removing a language is done
+  A template an app manages with no copy for that language is refused. A
+  language haij does not write email in (`ar` among them) is
+  `validation_failed`, and `error.details.locale` names the ones it does; so
+  is `templates create --locale`. Removing a language is done
   in haij.
 - None of these sends a derived Idempotency-Key: they change state, and a
   replayed answer would report a change that did not happen.

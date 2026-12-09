@@ -38,13 +38,10 @@ import (
 	"github.com/uppereight/haij-cli/internal/templatecheck"
 )
 
-// unofferedLocales are platform locales haij accepts but must not offer
-// as an email language: `ar` is there for the admin's RTL consent
-// settings, and Add language taking it is haij#2609. Refused here until
-// haij refuses it itself.
-var unofferedLocales = map[string]string{
-	"ar": "ar is not offered as an email template language (haij#2609)",
-}
+// A --locale is passed to haij as given: haij answers an unknown one,
+// `ar` included since haij#2609, with 422 and the languages it takes
+// ("must be one of: en, es, …"), and the edits take any language the
+// template already has. No language list is kept here.
 
 // flags is one subcommand's arguments: positionals, and each flag's last
 // value ("" for a bare one), keyed by the flag's name. valued names the
@@ -127,14 +124,6 @@ func position(raw string) (*int, error) {
 	return &n, nil
 }
 
-// checkLocale refuses a --locale haij must not be offered.
-func checkLocale(locale string) error {
-	if msg, ok := unofferedLocales[strings.ToLower(strings.TrimSpace(locale))]; ok {
-		return fmt.Errorf("%s", msg)
-	}
-	return nil
-}
-
 func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
 	f := parseFlags(args, "--id=", "--locale=", "--name=", "--subject=", "--design=", "--use-company-layout=", "--form-id=")
 	if exit, ok := f.missingValue(stdout, stderr, jsonMode); !ok {
@@ -148,9 +137,6 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 		return usageError("missing_template_id", "haij templates update requires <template_id>", stdout, stderr, jsonMode)
 	}
 	in := client.EmailTemplateUpdateInput{Locale: f.values["--locale"]}
-	if err := checkLocale(in.Locale); err != nil {
-		return usageError("validation_failed", err.Error(), stdout, stderr, jsonMode)
-	}
 	if f.has("--name") {
 		v := f.values["--name"]
 		in.Name = &v
@@ -206,9 +192,6 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 // blockInput reads the flags a block create and update share.
 func blockInput(f flags) (client.EmailTemplateBlockInput, error) {
 	in := client.EmailTemplateBlockInput{Locale: f.values["--locale"]}
-	if err := checkLocale(in.Locale); err != nil {
-		return in, err
-	}
 	if f.has("--position") {
 		p, err := position(f.values["--position"])
 		if err != nil {
@@ -336,9 +319,6 @@ func runLocalesAdd(c *client.Client, args []string, stdout, stderr io.Writer, js
 		return usageError("validation_failed", "haij templates locales add requires <template_id> <locale> (e.g. en, sv, de)", stdout, stderr, jsonMode)
 	}
 	tplID, locale := f.pos[0], f.pos[1]
-	if err := checkLocale(locale); err != nil {
-		return usageError("validation_failed", err.Error(), stdout, stderr, jsonMode)
-	}
 	t, added, err := c.AddEmailTemplateLocale(context.Background(), tplID, locale)
 	if err != nil {
 		return emitError(err, stdout, stderr, jsonMode)

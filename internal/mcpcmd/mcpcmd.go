@@ -374,9 +374,29 @@ func handleUpdateForm(ctx context.Context, c *client.Client, args map[string]any
 	if v, ok := args["save_progress_on_device"].(bool); ok {
 		in.SaveProgressOnDevice = &v
 	}
-	if in.Title == nil && in.Description == nil && in.DisplayMode == nil && in.SaveProgressOnDevice == nil {
+	// The other texts, written with title and description in locale
+	// (haij#2568); "" removes that language's own text.
+	texts := false
+	for key, dst := range map[string]**string{
+		"submit_button_label": &in.SubmitButtonLabel, "success_title": &in.SuccessTitle,
+		"success_message": &in.SuccessMessage, "back_button_label": &in.BackButtonLabel,
+		"next_button_label": &in.NextButtonLabel, "respondent_confirmation_message": &in.RespondentConfirmationMessage,
+		"save_progress_button_label": &in.SaveProgressButtonLabel,
+	} {
+		if v, ok := args[key].(string); ok {
+			*dst = &v
+			texts = true
+		}
+	}
+	if v, ok := args["locale"].(string); ok {
+		if strings.TrimSpace(v) == "" {
+			return nil, &codedError{code: "validation_failed", status: 422, message: "locale must be one of the form's languages (haij_get_form lists them in locales)"}
+		}
+		in.Locale = v
+	}
+	if in.Title == nil && in.Description == nil && in.DisplayMode == nil && in.SaveProgressOnDevice == nil && !texts {
 		return nil, &codedError{code: "validation_failed", status: 422,
-			message: "nothing to update: give title, description, display_mode or save_progress_on_device"}
+			message: "nothing to update: give a text (title, description, submit_button_label, …), display_mode or save_progress_on_device"}
 	}
 	form, err := c.UpdateForm(ctx, id, in)
 	if err != nil {

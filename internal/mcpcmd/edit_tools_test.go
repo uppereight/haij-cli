@@ -330,3 +330,47 @@ func TestUpdateFormTool(t *testing.T) {
 		}
 	}
 }
+
+// TestFormTextToolsInALocale pins #31 (haij#2568) in MCP: locale and the
+// texts reach the body, "" is sent (it removes a language's text), a blank
+// locale is refused, and haij_get_form keeps the fields and translations.
+func TestFormTextToolsInALocale(t *testing.T) {
+	h, seen := handlerAgainst(t, 200, `{"data":{"id":"F1","title":"Contact us","locales":["en","sv"],"translations":{"sv":{"title":"Kontakta oss"}},`+
+		`"fields":[{"id":"f1","type":"short_text","label":"Name","placeholder":null,"hint":null,"required":false,"position":1,"config":{},"translations":{"sv":{"label":"Namn"}}}]}}`)
+	if _, err := h(context.Background(), "haij_update_form", map[string]any{"form_id": "F1", "locale": "sv", "success_message": "Tack!", "back_button_label": ""}); err != nil {
+		t.Fatal(err)
+	}
+	f := seen()[0].Body["form"]
+	if f["locale"] != "sv" || f["success_message"] != "Tack!" {
+		t.Errorf("update_form body = %v", f)
+	}
+	if v, sent := f["back_button_label"]; !sent || v != "" {
+		t.Errorf(`"" must be sent: %v`, f)
+	}
+	if _, err := h(context.Background(), "haij_update_form", map[string]any{"form_id": "F1", "locale": " ", "title": "x"}); codeOf(err) != "validation_failed" {
+		t.Errorf("blank locale: err = %v", err)
+	}
+
+	if _, err := h(context.Background(), "haij_update_field", map[string]any{"form_id": "F1", "field_id": "f1", "locale": "sv", "alt_text": "Logga"}); err != nil {
+		t.Fatal(err)
+	}
+	if b := seen()[1].Body["field"]; b["locale"] != "sv" || b["alt_text"] != "Logga" {
+		t.Errorf("update_field body = %v", b)
+	}
+	if n := len(seen()); n != 2 {
+		t.Errorf("requests = %d, want 2", n)
+	}
+
+	res, err := h(context.Background(), "haij_get_form", map[string]any{"form_id": "F1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := structured(t, res)
+	fields, _ := got["fields"].([]any)
+	if len(fields) != 1 || got["locales"] == nil {
+		t.Fatalf("haij_get_form dropped fields or locales: %v", got)
+	}
+	if tr, _ := fields[0].(map[string]any)["translations"].(map[string]any); tr["sv"].(map[string]any)["label"] != "Namn" {
+		t.Errorf("field translations = %v", fields[0])
+	}
+}

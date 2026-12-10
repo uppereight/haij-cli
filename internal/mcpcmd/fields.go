@@ -3,6 +3,7 @@ package mcpcmd
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/uppereight/haij-cli/internal/client"
 )
@@ -77,9 +78,10 @@ func handleUpdateField(ctx context.Context, c *client.Client, args map[string]an
 		in.Config = mergeConfig(current.Config, in.Config)
 	}
 	if in.FieldType == nil && in.Label == nil && in.Required == nil && in.Position == nil &&
-		in.Placeholder == nil && in.Hint == nil && in.Config == nil {
+		in.Placeholder == nil && in.Hint == nil && in.Prompt == nil && in.AltText == nil &&
+		in.PrivacyPolicyLabel == nil && in.BodyHTML == nil && in.Config == nil {
 		return nil, &codedError{code: "validation_failed", status: 422,
-			message: "nothing to update: give type, label, required, position, placeholder, hint or config"}
+			message: "nothing to update: give type, a text (label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html), required, position or config"}
 	}
 	field, err := c.UpdateFormField(ctx, formID, fieldID, in)
 	if err != nil {
@@ -117,6 +119,18 @@ func fieldInput(args map[string]any) (client.FormFieldInput, error) {
 	in.Label = str("label")
 	in.Placeholder = str("placeholder")
 	in.Hint = str("hint")
+	in.Prompt = str("prompt")
+	in.AltText = str("alt_text")
+	in.PrivacyPolicyLabel = str("privacy_policy_label")
+	in.BodyHTML = str("body_html")
+	// locale names one of the form's languages (haij#2568). Given blank, it
+	// is refused rather than read as "the default language".
+	if v, ok := args["locale"].(string); ok {
+		if strings.TrimSpace(v) == "" {
+			return in, &codedError{code: "validation_failed", status: 422, message: "locale must be one of the form's languages (haij_get_form lists them in locales)"}
+		}
+		in.Locale = v
+	}
 	if v, ok := args["required"].(bool); ok {
 		in.Required = &v
 	}

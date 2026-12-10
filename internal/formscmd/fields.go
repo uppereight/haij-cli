@@ -25,7 +25,8 @@ import (
 type fieldArgs struct {
 	formID, fieldID, idempotencyKey string
 	in                              client.FormFieldInput
-	err                             string // a value that does not parse
+	locale                          *string // --locale as given; nil when absent
+	err                             string  // a value that does not parse
 }
 
 // parseFieldArgs reads --form-id, the positional/--id field id and the
@@ -79,6 +80,31 @@ func parseFieldArgs(args []string) fieldArgs {
 			i++
 		case strings.HasPrefix(a, "--hint="):
 			f.in.Hint = str(strings.TrimPrefix(a, "--hint="))
+		case a == "--locale" && i+1 < len(args):
+			f.locale = str(args[i+1])
+			i++
+		case strings.HasPrefix(a, "--locale="):
+			f.locale = str(strings.TrimPrefix(a, "--locale="))
+		case a == "--prompt" && i+1 < len(args):
+			f.in.Prompt = str(args[i+1])
+			i++
+		case strings.HasPrefix(a, "--prompt="):
+			f.in.Prompt = str(strings.TrimPrefix(a, "--prompt="))
+		case a == "--alt-text" && i+1 < len(args):
+			f.in.AltText = str(args[i+1])
+			i++
+		case strings.HasPrefix(a, "--alt-text="):
+			f.in.AltText = str(strings.TrimPrefix(a, "--alt-text="))
+		case a == "--privacy-policy-label" && i+1 < len(args):
+			f.in.PrivacyPolicyLabel = str(args[i+1])
+			i++
+		case strings.HasPrefix(a, "--privacy-policy-label="):
+			f.in.PrivacyPolicyLabel = str(strings.TrimPrefix(a, "--privacy-policy-label="))
+		case a == "--body-html" && i+1 < len(args):
+			f.in.BodyHTML = str(args[i+1])
+			i++
+		case strings.HasPrefix(a, "--body-html="):
+			f.in.BodyHTML = str(strings.TrimPrefix(a, "--body-html="))
 		case a == "--idempotency-key" && i+1 < len(args):
 			f.idempotencyKey = args[i+1]
 			i++
@@ -97,6 +123,14 @@ func parseFieldArgs(args []string) fieldArgs {
 		case !strings.HasPrefix(a, "--") && f.fieldID == "":
 			f.fieldID = a
 		}
+	}
+	// --locale names one of the form's languages (haij#2568); a blank one
+	// is refused rather than read as "the default language".
+	if f.locale != nil {
+		if strings.TrimSpace(*f.locale) == "" && f.err == "" {
+			f.err = "--locale needs one of the form's languages (haij forms get <form_id> lists them)"
+		}
+		f.in.Locale = *f.locale
 	}
 	return f
 }
@@ -149,6 +183,9 @@ func runFieldsList(c *client.Client, args []string, stdout, stderr io.Writer, js
 	if f.formID == "" {
 		return emit(envelope.Failure("missing_form_id", "haij forms fields list requires --form-id <form_id>", nil), stdout, stderr, jsonMode, 2)
 	}
+	if f.err != "" {
+		return emit(envelope.Failure("validation_failed", f.err, nil), stdout, stderr, jsonMode, 2)
+	}
 	fields, err := c.ListFormFields(context.Background(), f.formID)
 	if err != nil {
 		return emitClientError(err, stdout, stderr, jsonMode)
@@ -164,10 +201,28 @@ func runFieldsList(c *client.Client, args []string, stdout, stderr io.Writer, js
 		fmt.Fprintln(stdout, string(b))
 		return 0
 	}
+	// The texts in the form's reading language, or with --locale the ones
+	// stored in that language, "-" where it has none of its own: a
+	// translation can be checked without opening the form (haij#2568).
+	text := func(fl client.FormField, key string, read *string) string {
+		if f.locale != nil {
+			v, ok := fl.Translations[*f.locale][key]
+			if !ok || v == "" {
+				return "-"
+			}
+			return cmdutil.TerminalSafe(v)
+		}
+		if read == nil || *read == "" {
+			return "-"
+		}
+		return cmdutil.TerminalSafe(*read)
+	}
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "POS\tID\tTYPE\tLABEL\tREQUIRED")
+	fmt.Fprintln(tw, "POS\tID\tTYPE\tLABEL\tPLACEHOLDER\tHINT\tREQUIRED")
 	for _, fl := range fields {
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%v\n", fl.Position, fl.ID, fl.Type, cmdutil.TerminalSafe(fl.Label), fl.Required)
+		label := fl.Label
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%v\n", fl.Position, fl.ID, fl.Type,
+			text(fl, "label", &label), text(fl, "placeholder", fl.Placeholder), text(fl, "hint", fl.Hint), fl.Required)
 	}
 	_ = tw.Flush()
 	return 0
@@ -212,9 +267,8 @@ func runFieldsUpdate(c *client.Client, args []string, stdout, stderr io.Writer, 
 		return emit(envelope.Failure("validation_failed", f.err, nil), stdout, stderr, jsonMode, 2)
 	case f.formID == "" || f.fieldID == "":
 		return emit(envelope.Failure("missing_arguments", "haij forms fields update requires <field_id> and --form-id <form_id>", nil), stdout, stderr, jsonMode, 2)
-	case f.in.Config == nil && f.in.FieldType == nil && f.in.Label == nil && f.in.Required == nil &&
-		f.in.Position == nil && f.in.Placeholder == nil && f.in.Hint == nil:
-		return emit(envelope.Failure("nothing_to_update", "haij forms fields update needs at least one of --type, --label, --required, --position, --placeholder, --hint or --config", nil), stdout, stderr, jsonMode, 2)
+	case f.in.Config == nil && f.in.FieldType == nil && f.in.Required == nil && f.in.Position == nil && !fieldTextsSet(f.in):
+		return emit(envelope.Failure("nothing_to_update", "haij forms fields update needs at least one of --type, --label, --placeholder, --hint (or another text), --required, --position or --config", nil), stdout, stderr, jsonMode, 2)
 	}
 	field, err := c.UpdateFormField(context.Background(), f.formID, f.fieldID, f.in)
 	if err != nil {
@@ -257,21 +311,47 @@ func emitField(field *client.FormField, formID, summary string, replay *cmdutil.
 	replay.Note(stderr)
 	fmt.Fprintln(stdout, summary)
 	cfg, _ := json.Marshal(field.Config)
-	fmt.Fprintf(stdout, "id:       %s\ntype:     %s\nlabel:    %s\nrequired: %v\nposition: %d\nconfig:   %s\n",
-		field.ID, field.Type, cmdutil.TerminalSafe(field.Label), field.Required, field.Position, cfg)
+	opt := func(p *string) string {
+		if p == nil || *p == "" {
+			return "-"
+		}
+		return cmdutil.TerminalSafe(*p)
+	}
+	fmt.Fprintf(stdout, "id:          %s\ntype:        %s\nlabel:       %s\nplaceholder: %s\nhint:        %s\nrequired:    %v\nposition:    %d\nconfig:      %s\n",
+		field.ID, field.Type, cmdutil.TerminalSafe(field.Label), opt(field.Placeholder), opt(field.Hint), field.Required, field.Position, cfg)
+	if len(field.Translations) > 0 {
+		fmt.Fprintln(stdout, "texts:")
+		renderTranslations(stdout, "  ", field.Translations, client.FieldTextKeys)
+	}
 	return 0
+}
+
+// fieldTextsSet reports whether an add or update sets any field text.
+func fieldTextsSet(in client.FormFieldInput) bool {
+	return in.Label != nil || in.Placeholder != nil || in.Hint != nil || in.Prompt != nil ||
+		in.AltText != nil || in.PrivacyPolicyLabel != nil || in.BodyHTML != nil
 }
 
 var fieldsHelpText = `haij forms fields — a form's fields
 
 Subcommands:
-  list     List a form's fields by position (--form-id)
+  list     List a form's fields by position (--form-id), with label,
+           placeholder and hint; --locale L shows the ones stored in that
+           language ("-" where it has none of its own); --json carries
+           every language's texts in translations
   add      Add a field (--form-id, --type; --label, --required [true|false],
            --position, --placeholder, --hint, --config '<json>'); a bare
            --required means true; without --position it goes last. Pass
            --idempotency-key to make a retry safe.
   update   Change a field (<field_id> --form-id; --required true|false).
            --config REPLACES the whole config: send every key you want kept.
+
+Texts per language: on add and update, --label, --placeholder, --hint,
+--prompt (a dropdown's first line), --alt-text (an image's), --privacy-policy-label
+(a consent field's link text) and --body-html (a paragraph's content) are written
+in --locale, one of the form's languages (haij forms get lists them; default:
+the language the form's title is read in). "" removes that language's text.
+A choice's labels per language are in config.option_labels.
   remove   Delete a field for good, with its child fields and the
            conditions that use it (<field_id> --form-id)
 

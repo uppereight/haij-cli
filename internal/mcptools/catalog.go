@@ -57,6 +57,7 @@ var TOOL_NAMES = []string{
 	"haij_list_forms",
 	"haij_get_form",
 	"haij_create_form",
+	"haij_update_form",
 	"haij_publish_form",
 	"haij_list_fields",
 	"haij_add_field",
@@ -136,6 +137,24 @@ var tools = []Tool{
 				"description":  {"type": "string"},
 				"display_mode": {"type": "string", "enum": ["all_on_page", "one_per_page", "hybrid"], "description": "How respondents page through the form; the server default applies when omitted."},
 				"save_progress_on_device": {"type": "boolean", "description": "Show \"Save and continue later\", which keeps a respondent's answers in their own browser on that device for 30 days. Off when omitted."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_update_form",
+		Title:       "Update form",
+		Annotations: Annotations{Title: "Update form", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Changes a form's title, description, display mode or \"Save and continue later\" (save_progress_on_device), in any status; only the arguments given change, and a form left without one keeps it. Status changes go through haij_publish_form (and, for archive, restore and unpublish, haij forms in the CLI). Fields change through haij_add_field, haij_update_field and haij_remove_field.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["form_id"],
+			"properties": {
+				"form_id":      {"type": "string", "description": "Form uuid (v7)."},
+				"title":        {"type": "string", "minLength": 1, "maxLength": 200},
+				"description":  {"type": "string", "description": "An empty string clears it."},
+				"display_mode": {"type": "string", "enum": ["all_on_page", "one_per_page", "hybrid"], "description": "How respondents page through the form."},
+				"save_progress_on_device": {"type": "boolean", "description": "Show \"Save and continue later\", which keeps a respondent's answers in their own browser on that device for 30 days. Omitted, the stored value stays."}
 			},
 			"additionalProperties": false
 		}`),

@@ -288,3 +288,45 @@ func TestEditToolsAreWrites(t *testing.T) {
 		t.Errorf("found %d of the %d new tools in the catalogue", found, len(want))
 	}
 }
+
+// TestUpdateFormTool: haij_update_form sends only the arguments given
+// (false included), refuses an empty call before any request, and is a
+// write that --read-only hides.
+func TestUpdateFormTool(t *testing.T) {
+	h, seen := handlerAgainst(t, 200, `{"data":{"id":"F1","title":"Lead capture","status":"published","display_mode":"one_per_page","save_progress_on_device":false}}`)
+	res, err := h(context.Background(), "haij_update_form", map[string]any{
+		"form_id": "F1", "display_mode": "one_per_page", "save_progress_on_device": false, "description": "",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := seen()[0]
+	f := r.Body["form"]
+	if r.Method != "PATCH" || r.Path != "/api/v1/forms/F1" || r.Key != "" {
+		t.Errorf("request = %+v", r)
+	}
+	if f["display_mode"] != "one_per_page" || f["save_progress_on_device"] != false || f["description"] != "" {
+		t.Errorf("body = %v (false and \"\" must be sent)", f)
+	}
+	if _, sent := f["title"]; sent {
+		t.Errorf("title sent although not given: %v", f)
+	}
+	if got := structured(t, res); got["id"] != "F1" || got["save_progress_on_device"] != false {
+		t.Errorf("result = %v", got)
+	}
+
+	for _, args := range []map[string]any{{"form_id": "F1"}, {"title": "x"}} {
+		if _, err := h(context.Background(), "haij_update_form", args); codeOf(err) != "validation_failed" {
+			t.Errorf("%v: err = %v", args, err)
+		}
+	}
+	if len(seen()) != 1 {
+		t.Errorf("a refused update reached the server: %d requests", len(seen()))
+	}
+
+	for _, tool := range mcptools.All().Tools {
+		if tool.Name == "haij_update_form" && (tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint || !tool.Annotations.IdempotentHint) {
+			t.Errorf("haij_update_form annotations = %+v, want a non-destructive idempotent write", tool.Annotations)
+		}
+	}
+}

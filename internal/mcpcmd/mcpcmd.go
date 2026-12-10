@@ -202,6 +202,16 @@ func newToolCallHandler(c *client.Client) mcpserve.ToolCallHandler {
 			return handlePreviewTemplate(ctx, c, args)
 		case "haij_create_template":
 			return handleCreateTemplate(ctx, c, args)
+		case "haij_update_template":
+			return handleUpdateTemplate(ctx, c, args)
+		case "haij_add_template_block":
+			return handleAddTemplateBlock(ctx, c, args)
+		case "haij_update_template_block":
+			return handleUpdateTemplateBlock(ctx, c, args)
+		case "haij_remove_template_block":
+			return handleRemoveTemplateBlock(ctx, c, args)
+		case "haij_add_template_locale":
+			return handleAddTemplateLocale(ctx, c, args)
 		case "haij_list_contacts":
 			return handleListContacts(ctx, c, args)
 		case "haij_count_contacts":
@@ -212,6 +222,10 @@ func newToolCallHandler(c *client.Client) mcpserve.ToolCallHandler {
 			return handleUpsertContact(ctx, c, args)
 		case "haij_update_contact":
 			return handleUpdateContact(ctx, c, args)
+		case "haij_tag_contact":
+			return handleTagContact(ctx, c, args)
+		case "haij_untag_contact":
+			return handleUntagContact(ctx, c, args)
 		case "haij_withdraw_consent":
 			return handleWithdrawConsent(ctx, c, args)
 		case "haij_get_env":

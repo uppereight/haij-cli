@@ -348,7 +348,9 @@ template the AI is still writing (`generation.status` `pending` or `running`)
 answers `generation_in_progress` (409, exit 1): retry after the `Retry-After`
 seconds (`haij templates create --wait` waits for it). Every other refusal is
 `validation_failed` with `error.details` per field (a person sees one line
-each), and a refusal changes nothing.
+each), and a refusal changes nothing. Over MCP the same edits are
+`haij_update_template`, `haij_add_template_block`, `haij_update_template_block`
+(also the move), `haij_remove_template_block` and `haij_add_template_locale`.
 
 - `update` changes only what you pass. `--name` and `--subject` are written
   in `--locale` (default: the template's main language; it must be one of its
@@ -463,7 +465,8 @@ letter case ignored (a person sees a `tags:` line and a `TAGS` column).
 a new one otherwise; the name is 1–50 characters once trimmed (422
 `validation_failed` otherwise). It answers with the contact: the summary says
 `Tagged contact …`, or `… already had the tag …; nothing changed` when it
-carried it. `tag remove` succeeds whether or not the contact carried the tag,
+carried it (MCP: `haij_tag_contact`, `haij_untag_contact`). `tag remove`
+succeeds whether or not the contact carried the tag,
 and the tag itself stays (rename or delete tags in haij). Both need the `write`
 scope too, and neither starts a workflow or touches consent.
 
@@ -594,15 +597,24 @@ Tools: forms (`haij_list_forms`, `haij_get_form`, `haij_create_form`,
 `haij_publish_form`), form fields (`haij_list_fields`, `haij_add_field`,
 `haij_update_field`, `haij_remove_field`), entries (`haij_list_entries`, `haij_get_entry`, `haij_create_entry`),
 `haij_run_workflow`, `haij_search`, email templates (`haij_list_templates`,
-`haij_get_template`, `haij_preview_template`, `haij_create_template`) and
-contacts (`haij_list_contacts`, `haij_count_contacts`, `haij_get_contact`, `haij_upsert_contact`,
-`haij_update_contact`, `haij_withdraw_consent`), and the workspace reads
+`haij_get_template`, `haij_preview_template`, `haij_create_template`), editing
+a draft template (`haij_update_template`, `haij_add_template_block`,
+`haij_update_template_block`, `haij_remove_template_block`,
+`haij_add_template_locale`), contacts (`haij_list_contacts`,
+`haij_count_contacts`, `haij_get_contact`, `haij_upsert_contact`,
+`haij_update_contact`, `haij_tag_contact`, `haij_untag_contact`,
+`haij_withdraw_consent`), and the workspace reads
 `haij_get_env`, `haij_get_brand` and `haij_get_email_layout` (the data of
 `env pull`, `brand get` and `layout get`). The contacts tools need the
 key's `contacts` scope. Unlike `haij forms fields update --config`, the
 `haij_update_field` tool MERGES `config` into the field's current one (a key
 set to null is removed). `haij_remove_field` is destructive: it also deletes
-the field's child fields and the conditions that use it. There is
+the field's child fields and the conditions that use it. The template-editing
+tools follow `templates update|blocks|locales` (drafts only; `position` alone on
+`haij_update_template_block` moves a block; `haij_remove_template_block` also
+deletes the blocks inside it), and `haij_tag_contact` / `haij_untag_contact`
+follow `contacts tag add|remove` (`structuredContent.tagged` is false when the
+contact already carried the tag). There is
 deliberately no tool for an attested consent
 grant: a person makes that statement with `haij contacts consent grant
 --acknowledge`.

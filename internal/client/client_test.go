@@ -346,3 +346,41 @@ func TestPathSegmentsEscapedOnce(t *testing.T) {
 		t.Errorf("request URIs = %q\nwant %q", uris, want)
 	}
 }
+
+// TestDotSegmentsRefused: an id or name of "." or ".." would make a path
+// segment a proxy or the server may resolve, moving the request
+// (DELETE …/contacts/c1/tags/.. → …/contacts/c1). It never leaves the
+// client; a name merely containing dots does.
+func TestDotSegmentsRefused(t *testing.T) {
+	var uris []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		uris = append(uris, r.RequestURI)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	c := New(Config{BaseURL: srv.URL, Token: "t"})
+	for _, name := range []string{"..", "."} {
+		err := c.RemoveContactTag(context.Background(), "c1", name)
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) || apiErr.Code != "validation_failed" || !strings.Contains(apiErr.Message, "may not be") {
+			t.Errorf("tag %q: err = %#v, want validation_failed", name, err)
+		}
+		if err := c.DeleteEmailTemplateBlock(context.Background(), "tpl1", name); err == nil {
+			t.Errorf("block %q: no error", name)
+		}
+		if err := c.DeleteEmailTemplateBlock(context.Background(), name, "b1"); err == nil {
+			t.Errorf("template %q: no error", name)
+		}
+	}
+	if len(uris) != 0 {
+		t.Errorf("a dot segment reached the server: %q", uris)
+	}
+	for _, name := range []string{"...", "v1.2", ".hidden"} {
+		if err := c.RemoveContactTag(context.Background(), "c1", name); err != nil {
+			t.Errorf("tag %q: %v", name, err)
+		}
+	}
+	if len(uris) != 3 {
+		t.Errorf("names with dots in them were refused: sent %q", uris)
+	}
+}

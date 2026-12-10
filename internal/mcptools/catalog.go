@@ -46,8 +46,9 @@ type Payload struct {
 
 // TOOL_NAMES is the curated surface: the 8 tools of spec 30 Phase 4
 // with form fields (#34) after the form tools, then email templates
-// (haij#1070), contacts (haij#1071) and the workspace reads env, brand
-// and email layout (#49). Its order
+// (haij#1070) with the draft-editing tools (haij#2582), contacts
+// (haij#1071) with tagging (haij#2605) and the workspace reads env,
+// brand and email layout (#49). Its order
 // is canonical, and the tools slice below, which tools/list and `haij
 // mcp tools` print, follows it. An attested consent grant is
 // deliberately not a tool: a person makes that statement, with
@@ -70,11 +71,18 @@ var TOOL_NAMES = []string{
 	"haij_get_template",
 	"haij_preview_template",
 	"haij_create_template",
+	"haij_update_template",
+	"haij_add_template_block",
+	"haij_update_template_block",
+	"haij_remove_template_block",
+	"haij_add_template_locale",
 	"haij_list_contacts",
 	"haij_count_contacts",
 	"haij_get_contact",
 	"haij_upsert_contact",
 	"haij_update_contact",
+	"haij_tag_contact",
+	"haij_untag_contact",
 	"haij_withdraw_consent",
 	"haij_get_env",
 	"haij_get_brand",
@@ -378,6 +386,98 @@ var tools = []Tool{
 		}`),
 	},
 	{
+		Name:        "haij_update_template",
+		Title:       "Update draft email template",
+		Annotations: Annotations{Title: "Update draft email template", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Changes a draft email template; only the arguments given change. name and subject are written in locale (default: the template's main language; it must be one of its locales, so add a language first with haij_add_template_locale). design is MERGED into the template's design: a key sent replaces the stored one, null removes it (it then follows the workspace brand), and a design read with haij_get_template can be sent back whole. form_id links one of the company's forms; null or \"\" unlinks it. Only a draft is edited: a published, archived or starter template answers invalid_state, and one the AI is still writing answers generation_in_progress (retry after Retry-After seconds). Every refusal is validation_failed with details per field, and changes nothing.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["template_id"],
+			"properties": {
+				"template_id":        {"type": "string", "description": "Email template uuid."},
+				"locale":             {"type": "string", "description": "The language name and subject are written in; default the template's main language."},
+				"name":               {"type": "string", "minLength": 1, "maxLength": 100},
+				"subject":            {"type": "string", "maxLength": 255},
+				"design":             {"type": "object", "description": "Merged into the template's design; null removes a key. Colours are hex (#rgb or #rrggbb)."},
+				"use_company_layout": {"type": "boolean", "description": "Whether the company layout's header, footer and design wrap the template when it is sent."},
+				"form_id":            {"type": ["string", "null"], "description": "One of the company's forms (haij_list_forms); null or \"\" unlinks the form."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_add_template_block",
+		Title:       "Add block to draft email template",
+		Annotations: Annotations{Title: "Add block to draft email template", OpenWorldHint: true},
+		Description: "Adds a top-level block to a draft email template's zone, last or at position (0 is first; past the end, last). content values are text (a number or true/false is stored as text; an object or a list is refused, except a Social links block's links). A Text block's copy is body_html, never content.html. A Columns block's column_count is 1, 2 or 3. A Button url, an Image src or link_url and each Social links url is an http(s), mailto: or tel: link, # or one merge tag; a Rating or Form CTA block's form_id is one of the company's forms. Rating and Dynamic content need a plan that includes them (forbidden). A block inside Columns or Dynamic content, and an uploaded image, are made in haij. Two identical calls make two blocks unless they share idempotency_key. Only a draft is edited: a published, archived or starter template answers invalid_state, and one the AI is still writing answers generation_in_progress (retry after Retry-After seconds). Every refusal is validation_failed with details per field, and changes nothing.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["template_id", "zone", "block_type"],
+			"properties": {
+				"template_id":     {"type": "string", "description": "Email template uuid."},
+				"zone":            {"type": "string", "enum": ["header", "body", "footer"]},
+				"block_type":      {"type": "string", "description": "text, heading, button, image, divider, spacer, columns, merge_field, social_links, form_cta, rating or dynamic_content."},
+				"position":        {"type": "integer", "minimum": 0, "description": "Place among the zone's blocks, from 0; omit to add it last."},
+				"locale":          {"type": "string", "description": "The language content and body_html are written in; default the template's main language."},
+				"content":         {"type": "object", "description": "The block's settings and copy, keyed as haij_get_template shows a block's content."},
+				"body_html":       {"type": "string", "description": "A Text block's copy, sanitised as the email is. Text blocks only."},
+				"style":           {"type": "object", "description": "The block's own style (a Button's colours, radius, padding)."},
+				"idempotency_key": {"type": "string", "maxLength": 255, "description": "Optional; a repeat with the same key returns the first block."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_update_template_block",
+		Title:       "Update or move block of draft email template",
+		Annotations: Annotations{Title: "Update or move block of draft email template", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Changes a block of a draft email template; only the arguments given change. content and style are MERGED into the block's copy in locale (null removes a key; a language with no copy of its own starts from its main language's, so translating one key keeps the block's link). body_html replaces a Text block's copy. position alone moves the block among its siblings (0 is first; past the end, last). A block's zone and type never change: remove it and add another. The content rules of haij_add_template_block apply. Only a draft is edited: a published, archived or starter template answers invalid_state, and one the AI is still writing answers generation_in_progress (retry after Retry-After seconds). Every refusal is validation_failed with details per field, and changes nothing.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["template_id", "block_id"],
+			"properties": {
+				"template_id": {"type": "string", "description": "Email template uuid."},
+				"block_id":    {"type": "string", "description": "Block uuid, from haij_get_template's blocks."},
+				"position":    {"type": "integer", "minimum": 0},
+				"locale":      {"type": "string"},
+				"content":     {"type": "object", "description": "Merged into the block's copy in locale; null removes a key."},
+				"body_html":   {"type": "string", "description": "A Text block's copy in locale."},
+				"style":       {"type": "object", "description": "Merged into the block's style; null removes a key."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_remove_template_block",
+		Title:       "Remove block from draft email template",
+		Annotations: Annotations{Title: "Remove block from draft email template", DestructiveHint: true, OpenWorldHint: true},
+		Description: "Deletes a block of a draft email template, with the blocks inside it when it is a Columns or Dynamic content block. A second call answers not_found. Only a draft is edited: a published, archived or starter template answers invalid_state, and one the AI is still writing answers generation_in_progress (retry after Retry-After seconds). Every refusal is validation_failed with details per field, and changes nothing.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["template_id", "block_id"],
+			"properties": {
+				"template_id": {"type": "string", "description": "Email template uuid."},
+				"block_id":    {"type": "string", "description": "Block uuid."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_add_template_locale",
+		Title:       "Add language to draft email template",
+		Annotations: Annotations{Title: "Add language to draft email template", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Adds a language to a draft email template by copying its main language (name, subject and every block's copy) into it; then haij_update_template and haij_update_template_block with that locale translate it. structuredContent.added is false when the template had it already (nothing changed). A language haij does not write email in is validation_failed, and the details name the ones it does. Removing a language is done in haij. Only a draft is edited: a published, archived or starter template answers invalid_state, and one the AI is still writing answers generation_in_progress (retry after Retry-After seconds). Every refusal is validation_failed with details per field, and changes nothing.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["template_id", "locale"],
+			"properties": {
+				"template_id": {"type": "string", "description": "Email template uuid."},
+				"locale":      {"type": "string", "description": "A content locale code, e.g. en, sv, de."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
 		Name:        "haij_list_contacts",
 		Title:       "List contacts",
 		Annotations: Annotations{Title: "List contacts", ReadOnlyHint: true, IdempotentHint: true},
@@ -458,6 +558,36 @@ var tools = []Tool{
 				"phone":            {"type": "string", "maxLength": 64},
 				"preferred_locale": {"type": "string"},
 				"traits":           {"type": "object", "description": "Merged into the contact's traits; a key whose value is null is removed."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_tag_contact",
+		Title:       "Tag contact",
+		Annotations: Annotations{Title: "Tag contact", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Puts a tag on a contact by name (needs the contacts and write scopes). Any letter case reuses the company's tag of that name; a new name creates the tag (1 to 50 characters once trimmed, else validation_failed). structuredContent.tagged is false when the contact already carried it (nothing changed); structuredContent.contact carries its tags. Starts no workflow and touches no consent.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["contact_id", "name"],
+			"properties": {
+				"contact_id": {"type": "string", "description": "Contact uuid (v7)."},
+				"name":       {"type": "string", "minLength": 1, "maxLength": 50, "description": "The tag's name, in any letter case."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_untag_contact",
+		Title:       "Remove tag from contact",
+		Annotations: Annotations{Title: "Remove tag from contact", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Takes a tag off a contact by name, in any letter case (needs the contacts and write scopes). Succeeds whether or not the contact carried it; the tag itself and other contacts' tags stay (rename or delete tags in haij).",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["contact_id", "name"],
+			"properties": {
+				"contact_id": {"type": "string", "description": "Contact uuid (v7)."},
+				"name":       {"type": "string", "minLength": 1, "description": "The tag's name, in any letter case."}
 			},
 			"additionalProperties": false
 		}`),

@@ -1818,6 +1818,18 @@ func (c *Client) doStatus(ctx context.Context, method, path string, query url.Va
 	// path arrives escaped (each segment through url.PathEscape). Set as
 	// Path alone it would be escaped again on the wire: a tag named
 	// "VIP customers" would reach haij as "VIP%20customers" (#64).
+	// url.PathEscape leaves "." and ".." as they are, and a proxy or the
+	// server may resolve such a segment: a tag or id of ".." in
+	// DELETE …/contacts/X/tags/.. would name …/contacts/X. An id or name
+	// from a caller (an MCP agent included) never gets to move the request.
+	for _, seg := range strings.Split(path, "/") {
+		if seg == "." || seg == ".." {
+			// validation_failed, refused before a request: the CLI exits 1
+			// with that code and MCP answers it, never network_error.
+			return 0, &APIError{Code: "validation_failed",
+				Message: fmt.Sprintf("an id or name may not be %q: it would change which path %s %s reaches", seg, method, path)}
+		}
+	}
 	rawPath := strings.TrimRight(endpoint.EscapedPath(), "/") + path
 	unescaped, err := url.PathUnescape(rawPath)
 	if err != nil {

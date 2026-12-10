@@ -120,7 +120,25 @@ type Form struct {
 	// included; it is not a secret, since widget_url carries it. Empty
 	// from a server older than haij#1399.
 	EmbedToken string `json:"embed_token"`
+	// Locales are the form's languages (a language is the form's when its
+	// title is set in it) and Translations every language's own texts,
+	// keyed by locale and then by text ("title", "description",
+	// "submit_button_label", …), nothing filled in (haij#2568). Title and
+	// Description are read in English when the form has English, else in
+	// its own language. Absent on the publication and archival answers.
+	Locales      []string                     `json:"locales,omitempty"`
+	Translations map[string]map[string]string `json:"translations,omitempty"`
+	// Fields come with GetForm only, in position order.
+	Fields []FormField `json:"fields,omitempty"`
 }
+
+// FormTextKeys are the form texts haij keeps per language (haij#2568),
+// in the order the CLI shows them.
+var FormTextKeys = []string{"title", "description", "submit_button_label", "success_title", "success_message",
+	"back_button_label", "next_button_label", "respondent_confirmation_message", "save_progress_button_label"}
+
+// FieldTextKeys are the field texts haij keeps per language.
+var FieldTextKeys = []string{"label", "placeholder", "hint", "prompt", "alt_text", "privacy_policy_label", "body_html"}
 
 // FormPage is the cursor-paginated forms.list response.
 type FormPage struct {
@@ -293,9 +311,20 @@ func (c *Client) UnpublishForm(ctx context.Context, id string) (*Form, error) {
 // FormUpdateInput is the PATCH /forms/:id body. A nil field is left
 // alone. Status changes go through publish/archive/restore instead.
 type FormUpdateInput struct {
-	Title       *string `json:"title,omitempty"`
-	Description *string `json:"description,omitempty"`
-	DisplayMode *string `json:"display_mode,omitempty"`
+	// Locale is the language the texts are written in, one of the form's
+	// locales; empty, the language Title is read in (haij#2568). A text
+	// set to "" removes that language's own text.
+	Locale                        string  `json:"locale,omitempty"`
+	Title                         *string `json:"title,omitempty"`
+	Description                   *string `json:"description,omitempty"`
+	SubmitButtonLabel             *string `json:"submit_button_label,omitempty"`
+	SuccessTitle                  *string `json:"success_title,omitempty"`
+	SuccessMessage                *string `json:"success_message,omitempty"`
+	BackButtonLabel               *string `json:"back_button_label,omitempty"`
+	NextButtonLabel               *string `json:"next_button_label,omitempty"`
+	RespondentConfirmationMessage *string `json:"respondent_confirmation_message,omitempty"`
+	SaveProgressButtonLabel       *string `json:"save_progress_button_label,omitempty"`
+	DisplayMode                   *string `json:"display_mode,omitempty"`
 	// SaveProgressOnDevice nil keeps the stored value (haij#2634).
 	SaveProgressOnDevice *bool `json:"save_progress_on_device,omitempty"`
 }
@@ -315,26 +344,41 @@ func (c *Client) UpdateForm(ctx context.Context, id string, in FormUpdateInput) 
 // FormField is one field of a form. The API accepts placeholder and
 // hint on write but does not return them.
 type FormField struct {
-	ID        string         `json:"id"`
-	Type      string         `json:"type"`
-	Label     string         `json:"label"`
-	Required  bool           `json:"required"`
-	Position  int            `json:"position"`
-	Config    map[string]any `json:"config"`
-	CreatedAt string         `json:"created_at,omitempty"`
+	ID    string `json:"id"`
+	Type  string `json:"type"`
+	Label string `json:"label"`
+	// Placeholder and Hint are read in the language of the form's title,
+	// null when the form's page shows none there; Translations holds every
+	// language's own texts (label, placeholder, hint, prompt, alt_text,
+	// privacy_policy_label, body_html), nothing filled in (haij#2568).
+	Placeholder  *string                      `json:"placeholder"`
+	Hint         *string                      `json:"hint"`
+	Translations map[string]map[string]string `json:"translations,omitempty"`
+	Required     bool                         `json:"required"`
+	Position     int                          `json:"position"`
+	Config       map[string]any               `json:"config"`
+	CreatedAt    string                       `json:"created_at,omitempty"`
 }
 
 // FormFieldInput is the create/update body, sent under "field". On
 // create FieldType is required; on update every field is optional and
 // Config, when set, REPLACES the whole config hash.
 type FormFieldInput struct {
-	FieldType   *string        `json:"field_type,omitempty"`
-	Label       *string        `json:"label,omitempty"`
-	Required    *bool          `json:"required,omitempty"`
-	Position    *int           `json:"position,omitempty"`
-	Placeholder *string        `json:"placeholder,omitempty"`
-	Hint        *string        `json:"hint,omitempty"`
-	Config      map[string]any `json:"config,omitempty"`
+	FieldType *string `json:"field_type,omitempty"`
+	// Locale is the language the texts are written in, one of the form's
+	// locales; empty, the language the form's title is read in
+	// (haij#2568). A text set to "" removes that language's own text.
+	Locale             string         `json:"locale,omitempty"`
+	Label              *string        `json:"label,omitempty"`
+	Required           *bool          `json:"required,omitempty"`
+	Position           *int           `json:"position,omitempty"`
+	Placeholder        *string        `json:"placeholder,omitempty"`
+	Hint               *string        `json:"hint,omitempty"`
+	Prompt             *string        `json:"prompt,omitempty"`
+	AltText            *string        `json:"alt_text,omitempty"`
+	PrivacyPolicyLabel *string        `json:"privacy_policy_label,omitempty"`
+	BodyHTML           *string        `json:"body_html,omitempty"`
+	Config             map[string]any `json:"config,omitempty"`
 }
 
 // ListFormFields returns every field of a form, by position (not paginated).

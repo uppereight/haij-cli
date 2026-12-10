@@ -162,6 +162,31 @@ answers in their own browser on that device for 30 days; it is off by default.
 (boolean); `haij_update_form` also changes the title, description and display
 mode, as `forms update` does.
 
+**Texts in every language.** A form's languages are `locales` (a language is
+the form's when its title is set in it; languages are added and removed in
+the app), and `translations` holds every language's own texts, nothing filled
+in: `{"en": {"title": …, "description": …, "submit_button_label": …}, "sv": {…}}`.
+`forms get` shows them (`--json`: `data.locales`, `data.translations`, and
+`data.fields[]` with each field's). `title` and `description` are read in
+English when the form has English, else in its own language. Check a
+translation here, not on the form's page.
+
+```bash
+haij forms update <form_id> --locale sv --title "Kontakta oss" \
+  --submit-button-label "Skicka" --success-message ""   # "" removes sv's own text
+```
+
+`forms update --locale <l>` writes the texts given (`--title`,
+`--description`, `--submit-button-label`, `--success-title`,
+`--success-message`, `--back-button-label`, `--next-button-label`,
+`--respondent-confirmation-message`, `--save-progress-button-label`) in that
+language, which must be one of the form's `locales`; the other languages keep
+theirs. Without `--locale` they go to the language `title` is read in. `""`
+removes that language's own text (its page then shows the widget's
+fallback); `title` is never blank. A language the form does not have is
+`validation_failed` and nothing is saved. MCP: `haij_update_form` takes
+`locale` and the same texts.
+
 Every form's `embed_token` (in `forms get`, `forms list`, `forms publish` and
 `forms archive`, drafts included) is the value for `<haij-form token="…">` when
 you embed the form on a site: `haij forms get <form_id> --json | jq -r
@@ -184,7 +209,23 @@ haij forms fields add --form-id <form_id> --type calculated --label "Total" \
   --config '{"formula":"{{quantity}} * {{unit_price}}","prefix":"€","decimals":2}' --json
 haij forms fields update <field_id> --form-id <form_id> --required false
 haij forms fields remove <field_id> --form-id <form_id>
+# Texts in one language: --label --placeholder --hint --prompt --alt-text
+# --privacy-policy-label --body-html, written in --locale
+haij forms fields update <field_id> --form-id <form_id> --locale de \
+  --label "Ihr Name" --placeholder "Max Mustermann"
+haij forms fields list --form-id <form_id> --locale de   # de's own texts; "-" where none
 ```
+
+Each field carries `placeholder` and `hint` beside `label` (read in the
+language of the form's title) and `translations`, every language's own texts
+(`label`, `placeholder`, `hint`, `prompt`, `alt_text`, `privacy_policy_label`,
+`body_html`). `fields add` and `fields update` write the texts given in
+`--locale`, one of the form's languages, as `forms update` does; `""` removes
+that language's text. A choice's labels per language are in
+`config.option_labels`; removing or renaming a choice drops its labels in
+every language. MCP: `haij_add_field` and `haij_update_field` take `locale`
+and the same texts; `haij_get_form` and `haij_list_fields` return the
+translations.
 
 Field types: `short_text long_text name number email phone date
 multiple_choice dropdown checkbox radio consent file_upload rating

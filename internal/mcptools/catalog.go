@@ -114,7 +114,7 @@ var tools = []Tool{
 		Name:        "haij_get_form",
 		Title:       "Get form",
 		Annotations: Annotations{Title: "Get form", ReadOnlyHint: true, IdempotentHint: true},
-		Description: "Returns a form and its fields by id. embed_token is the value for <haij-form token> (drafts have one too); widget_url is the published form's public link (null otherwise). Tenant-scoped — RLS hides forms from other companies.",
+		Description: "Returns a form and its fields by id. embed_token is the value for <haij-form token> (drafts have one too); widget_url is the published form's public link (null otherwise). locales lists the form's languages and translations every language's own texts, the form's ({locale: {title, description, submit_button_label, …}}) and each field's ({locale: {label, placeholder, hint, …}}), nothing filled in: check a translation here rather than on the form's page. title, description and each field's label, placeholder and hint are read in English when the form has English, else in its own language. Tenant-scoped — RLS hides forms from other companies.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["form_id"],
@@ -145,7 +145,7 @@ var tools = []Tool{
 		Name:        "haij_update_form",
 		Title:       "Update form",
 		Annotations: Annotations{Title: "Update form", IdempotentHint: true, OpenWorldHint: true},
-		Description: "Changes a form's title, description, display mode or \"Save and continue later\" (save_progress_on_device), in any status; only the arguments given change, and a form left without one keeps it. Status changes go through haij_publish_form (and, for archive, restore and unpublish, haij forms in the CLI). Fields change through haij_add_field, haij_update_field and haij_remove_field.",
+		Description: "Changes a form's texts (title, description, submit_button_label, success_title, success_message, back_button_label, next_button_label, respondent_confirmation_message, save_progress_button_label) in locale, one of the form's languages (the others keep theirs; \"\" removes that language's own text; title is never blank), its display mode or \"Save and continue later\" (save_progress_on_device), in any status; only the arguments given change. Status changes go through haij_publish_form (and, for archive, restore and unpublish, haij forms in the CLI). Fields change through haij_add_field, haij_update_field and haij_remove_field.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["form_id"],
@@ -154,7 +154,15 @@ var tools = []Tool{
 				"title":        {"type": "string", "minLength": 1, "maxLength": 200},
 				"description":  {"type": "string", "description": "An empty string clears it."},
 				"display_mode": {"type": "string", "enum": ["all_on_page", "one_per_page", "hybrid"], "description": "How respondents page through the form."},
-				"save_progress_on_device": {"type": "boolean", "description": "Show \"Save and continue later\", which keeps a respondent's answers in their own browser on that device for 30 days. Omitted, the stored value stays."}
+				"save_progress_on_device": {"type": "boolean", "description": "Show \"Save and continue later\", which keeps a respondent's answers in their own browser on that device for 30 days. Omitted, the stored value stays."},
+				"locale":                  {"type": "string", "minLength": 1, "description": "The language the texts are written in: one of the form's locales (haij_get_form). Omitted: the language the title is read in (English when the form has English)."},
+				"submit_button_label":     {"type": "string"},
+				"success_title":           {"type": "string"},
+				"success_message":         {"type": "string"},
+				"back_button_label":       {"type": "string"},
+				"next_button_label":       {"type": "string"},
+				"respondent_confirmation_message": {"type": "string"},
+				"save_progress_button_label":      {"type": "string"}
 			},
 			"additionalProperties": false
 		}`),
@@ -177,7 +185,7 @@ var tools = []Tool{
 		Name:        "haij_list_fields",
 		Title:       "List form fields",
 		Annotations: Annotations{Title: "List form fields", ReadOnlyHint: true, IdempotentHint: true},
-		Description: "Lists a form's fields by position: id, type, label, required, position and config.",
+		Description: "Lists a form's fields by position: id, type, label, placeholder, hint, required, position, config and translations, every language's own texts ({locale: {label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html}}, nothing filled in). A choice's labels per language are in config.option_labels.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["form_id"],
@@ -203,6 +211,11 @@ var tools = []Tool{
 				"position":        {"type": "integer", "minimum": 1, "description": "1-based; omit to append."},
 				"placeholder":     {"type": "string"},
 				"hint":            {"type": "string"},
+				"locale":               {"type": "string", "minLength": 1, "description": "The language the texts are written in: one of the form's locales (haij_get_form). Omitted: the language the form's title is read in."},
+				"prompt":               {"type": "string", "description": "A dropdown's first line, shown until a choice is made."},
+				"alt_text":             {"type": "string", "description": "An image field's text for screen readers."},
+				"privacy_policy_label": {"type": "string", "description": "A consent field's privacy-policy link text."},
+				"body_html":            {"type": "string", "description": "A paragraph field's content, as HTML."},
 				"config":          {"type": "object", "description": "Per-type settings, e.g. {\"options\": [\"S\", \"M\"]}, {\"min\": 0, \"max\": 10}, {\"max_stars\": 5}, {\"consent_kind\": \"email_marketing\"}."},
 				"idempotency_key": {"type": "string", "maxLength": 255, "description": "Optional; a repeat with the same key returns the first field."}
 			},
@@ -213,7 +226,7 @@ var tools = []Tool{
 		Name:        "haij_update_field",
 		Title:       "Update form field",
 		Annotations: Annotations{Title: "Update form field", IdempotentHint: true, OpenWorldHint: true},
-		Description: "Changes a form field; only the arguments given change. config is MERGED into the field's current config: the keys you send replace those keys, a key set to null is removed, every other key is kept.",
+		Description: "Changes a form field; only the arguments given change. Its texts (label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html) are written in locale, one of the form's languages, and the other languages keep theirs; \"\" removes that language's own text. config is MERGED into the field's current config: the keys you send replace those keys, a key set to null is removed, every other key is kept. A choice's labels per language are config.option_labels.",
 		InputSchema: withFieldTypes(`{
 			"type": "object",
 			"required": ["form_id", "field_id"],
@@ -226,6 +239,11 @@ var tools = []Tool{
 				"position":    {"type": "integer", "minimum": 1},
 				"placeholder": {"type": "string"},
 				"hint":        {"type": "string"},
+				"locale":               {"type": "string", "minLength": 1, "description": "The language the texts are written in: one of the form's locales (haij_get_form). Omitted: the language the form's title is read in."},
+				"prompt":               {"type": "string", "description": "A dropdown's first line, shown until a choice is made."},
+				"alt_text":             {"type": "string", "description": "An image field's text for screen readers."},
+				"privacy_policy_label": {"type": "string", "description": "A consent field's privacy-policy link text."},
+				"body_html":            {"type": "string", "description": "A paragraph field's content, as HTML."},
 				"config":      {"type": "object", "description": "Keys to set; null removes a key."}
 			},
 			"additionalProperties": false

@@ -9,7 +9,10 @@
 //	haij forms publish   <id> [--idempotency-key K | --no-idempotency] [--json]
 //	haij forms archive   <id> [--idempotency-key K | --no-idempotency] [--json]
 //	haij forms restore   <id> [--idempotency-key K | --no-idempotency] [--json]
-//	haij forms update    <id> [--title T] [--description D] [--display-mode M]
+//	haij forms update    <id> [--locale L] [--title T] [--description D] [--display-mode M]
+//	                     [--submit-button-label S] [--success-title S] [--success-message S]
+//	                     [--back-button-label S] [--next-button-label S]
+//	                     [--respondent-confirmation-message S] [--save-progress-button-label S]
 //	                     [--save-progress-on-device[=true|false]] [--json]
 //	haij forms fields    list|add|update|remove …  (fields.go)
 //
@@ -26,6 +29,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -651,6 +655,7 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 		return emit(envelope.Failure("validation_failed", errMsg, nil), stdout, stderr, jsonMode, 2)
 	}
 	in.SaveProgressOnDevice = saveProgress
+	var locale *string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -669,6 +674,46 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 			i++
 		case strings.HasPrefix(a, "--display-mode="):
 			set(&in.DisplayMode, strings.TrimPrefix(a, "--display-mode="))
+		case a == "--locale" && i+1 < len(args):
+			set(&locale, args[i+1])
+			i++
+		case strings.HasPrefix(a, "--locale="):
+			set(&locale, strings.TrimPrefix(a, "--locale="))
+		case a == "--submit-button-label" && i+1 < len(args):
+			set(&in.SubmitButtonLabel, args[i+1])
+			i++
+		case strings.HasPrefix(a, "--submit-button-label="):
+			set(&in.SubmitButtonLabel, strings.TrimPrefix(a, "--submit-button-label="))
+		case a == "--success-title" && i+1 < len(args):
+			set(&in.SuccessTitle, args[i+1])
+			i++
+		case strings.HasPrefix(a, "--success-title="):
+			set(&in.SuccessTitle, strings.TrimPrefix(a, "--success-title="))
+		case a == "--success-message" && i+1 < len(args):
+			set(&in.SuccessMessage, args[i+1])
+			i++
+		case strings.HasPrefix(a, "--success-message="):
+			set(&in.SuccessMessage, strings.TrimPrefix(a, "--success-message="))
+		case a == "--back-button-label" && i+1 < len(args):
+			set(&in.BackButtonLabel, args[i+1])
+			i++
+		case strings.HasPrefix(a, "--back-button-label="):
+			set(&in.BackButtonLabel, strings.TrimPrefix(a, "--back-button-label="))
+		case a == "--next-button-label" && i+1 < len(args):
+			set(&in.NextButtonLabel, args[i+1])
+			i++
+		case strings.HasPrefix(a, "--next-button-label="):
+			set(&in.NextButtonLabel, strings.TrimPrefix(a, "--next-button-label="))
+		case a == "--respondent-confirmation-message" && i+1 < len(args):
+			set(&in.RespondentConfirmationMessage, args[i+1])
+			i++
+		case strings.HasPrefix(a, "--respondent-confirmation-message="):
+			set(&in.RespondentConfirmationMessage, strings.TrimPrefix(a, "--respondent-confirmation-message="))
+		case a == "--save-progress-button-label" && i+1 < len(args):
+			set(&in.SaveProgressButtonLabel, args[i+1])
+			i++
+		case strings.HasPrefix(a, "--save-progress-button-label="):
+			set(&in.SaveProgressButtonLabel, strings.TrimPrefix(a, "--save-progress-button-label="))
 		case a == "--id" && i+1 < len(args):
 			id = args[i+1]
 			i++
@@ -681,8 +726,16 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 	if id == "" {
 		return emit(envelope.Failure("missing_form_id", "haij forms update requires <form_id>", nil), stdout, stderr, jsonMode, 2)
 	}
-	if in.Title == nil && in.Description == nil && in.DisplayMode == nil && in.SaveProgressOnDevice == nil {
-		return emit(envelope.Failure("nothing_to_update", "haij forms update needs --title, --description, --display-mode or --save-progress-on-device[=false]", nil), stdout, stderr, jsonMode, 2)
+	// --locale names one of the form's languages (haij#2568); a blank one
+	// is not "the default language", so it is refused rather than dropped.
+	if locale != nil {
+		if strings.TrimSpace(*locale) == "" {
+			return emit(envelope.Failure("validation_failed", "--locale needs one of the form's languages (haij forms get <id> lists them)", nil), stdout, stderr, jsonMode, 2)
+		}
+		in.Locale = *locale
+	}
+	if in.Title == nil && in.Description == nil && in.DisplayMode == nil && in.SaveProgressOnDevice == nil && !formTextsSet(in) {
+		return emit(envelope.Failure("nothing_to_update", "haij forms update needs --title, --description, another text (--submit-button-label, …), --display-mode or --save-progress-on-device[=false]", nil), stdout, stderr, jsonMode, 2)
 	}
 	if in.DisplayMode != nil {
 		if code := checkDisplayMode(*in.DisplayMode, stdout, stderr, jsonMode); code != 0 {
@@ -840,6 +893,40 @@ func exitForStatus(status int) int {
 // list the catalogue gives --display-mode on create and update (#50).
 var displayModes = []string{"all_on_page", "one_per_page", "hybrid"}
 
+// formTextsSet reports whether update sets any form text besides title
+// and description.
+func formTextsSet(in client.FormUpdateInput) bool {
+	return in.SubmitButtonLabel != nil || in.SuccessTitle != nil || in.SuccessMessage != nil ||
+		in.BackButtonLabel != nil || in.NextButtonLabel != nil || in.RespondentConfirmationMessage != nil ||
+		in.SaveProgressButtonLabel != nil
+}
+
+// renderTranslations prints each language's own texts (haij#2568), in
+// keys' order, one line each made terminal-safe (an admin types them).
+func renderTranslations(out io.Writer, indent string, tr map[string]map[string]string, keys []string) {
+	locales := make([]string, 0, len(tr))
+	for l := range tr {
+		locales = append(locales, l)
+	}
+	sort.Strings(locales)
+	for _, l := range locales {
+		texts := tr[l]
+		first := true
+		for _, k := range keys {
+			v, ok := texts[k]
+			if !ok {
+				continue
+			}
+			head := indent + strings.Repeat(" ", 4)
+			if first {
+				head = indent + fmt.Sprintf("%-4s", cmdutil.TerminalSafe(l))
+				first = false
+			}
+			fmt.Fprintf(out, "%s%s: %s\n", head, k, cmdutil.TerminalSafe(v))
+		}
+	}
+}
+
 // takeOptionalBool removes a boolean flag from args, given as its "--x="
 // literal: a bare --x means true, and --x true|false or --x=true|false
 // sets it either way (#70: --save-progress-on-device). nil when absent,
@@ -912,6 +999,13 @@ func renderFormDetail(out io.Writer, form *client.Form) {
 	fmt.Fprintf(out, "status:       %s\n", form.Status)
 	fmt.Fprintf(out, "display_mode: %s\n", form.DisplayMode)
 	fmt.Fprintf(out, "save_progress_on_device: %t\n", form.SaveProgressOnDevice)
+	if len(form.Locales) > 0 {
+		fmt.Fprintf(out, "locales:      %s\n", cmdutil.TerminalSafe(strings.Join(form.Locales, ", ")))
+	}
+	if len(form.Translations) > 0 {
+		fmt.Fprintln(out, "texts:")
+		renderTranslations(out, "  ", form.Translations, client.FormTextKeys)
+	}
 	if form.PublishedAt != "" {
 		fmt.Fprintf(out, "published_at: %s\n", form.PublishedAt)
 	}
@@ -950,7 +1044,13 @@ Subcommands:
   restore   Move an archived form back to draft
   unpublish Move a published form back to draft; its public link stops answering
   update    Change a form's --title, --description, --display-mode or
-            --save-progress-on-device
+            --save-progress-on-device; its texts (--title, --description,
+            --submit-button-label, --success-title, --success-message,
+            --back-button-label, --next-button-label,
+            --respondent-confirmation-message, --save-progress-button-label) in
+            --locale, one of the form's languages (default: the language its
+            title is read in); "" removes that language's text. get shows
+            every language's texts
   fields    List, add, update and remove a form's fields (haij forms fields --help)
 
 Common flags:

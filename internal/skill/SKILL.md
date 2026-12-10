@@ -157,8 +157,10 @@ haij forms restore <form_id>
 whether the form shows "Save and continue later", which keeps a respondent's
 answers in their own browser on that device for 30 days; it is off by default.
 `--save-progress-on-device` (or `=true`) turns it on and `=false` off, on
-`create` and `update`; left out, the stored value stays. The MCP tool
-`haij_create_form` takes `save_progress_on_device` (boolean).
+`create` and `update`; left out, the stored value stays. The MCP tools
+`haij_create_form` and `haij_update_form` take `save_progress_on_device`
+(boolean); `haij_update_form` also changes the title, description and display
+mode, as `forms update` does.
 
 Every form's `embed_token` (in `forms get`, `forms list`, `forms publish` and
 `forms archive`, drafts included) is the value for `<haij-form token="…">` when
@@ -594,7 +596,7 @@ haij mcp tools --json
 ```
 
 Tools: forms (`haij_list_forms`, `haij_get_form`, `haij_create_form`,
-`haij_publish_form`), form fields (`haij_list_fields`, `haij_add_field`,
+`haij_update_form`, `haij_publish_form`), form fields (`haij_list_fields`, `haij_add_field`,
 `haij_update_field`, `haij_remove_field`), entries (`haij_list_entries`, `haij_get_entry`, `haij_create_entry`),
 `haij_run_workflow`, `haij_search`, email templates (`haij_list_templates`,
 `haij_get_template`, `haij_preview_template`, `haij_create_template`), editing

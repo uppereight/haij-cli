@@ -174,6 +174,8 @@ func newToolCallHandler(c *client.Client) mcpserve.ToolCallHandler {
 			return handleGetForm(ctx, c, args)
 		case "haij_create_form":
 			return handleCreateForm(ctx, c, args)
+		case "haij_update_form":
+			return handleUpdateForm(ctx, c, args)
 		case "haij_publish_form":
 			return handlePublishForm(ctx, c, args)
 		case "haij_list_fields":
@@ -345,6 +347,38 @@ func handleCreateForm(ctx context.Context, c *client.Client, args map[string]any
 		in.SaveProgressOnDevice = &v
 	}
 	form, err := c.CreateForm(ctx, in, "")
+	if err != nil {
+		return nil, wrapAPIError(err)
+	}
+	return successResult(form), nil
+}
+
+// handleUpdateForm mirrors `haij forms update`: only the arguments given
+// are sent, so the form keeps the rest. No Idempotency-Key: it is a
+// state change (#47).
+func handleUpdateForm(ctx context.Context, c *client.Client, args map[string]any) (any, error) {
+	id, _ := args["form_id"].(string)
+	if id == "" {
+		return nil, requiredArg("form_id")
+	}
+	in := client.FormUpdateInput{}
+	if v, ok := args["title"].(string); ok {
+		in.Title = &v
+	}
+	if v, ok := args["description"].(string); ok {
+		in.Description = &v
+	}
+	if v, ok := args["display_mode"].(string); ok {
+		in.DisplayMode = &v
+	}
+	if v, ok := args["save_progress_on_device"].(bool); ok {
+		in.SaveProgressOnDevice = &v
+	}
+	if in.Title == nil && in.Description == nil && in.DisplayMode == nil && in.SaveProgressOnDevice == nil {
+		return nil, &codedError{code: "validation_failed", status: 422,
+			message: "nothing to update: give title, description, display_mode or save_progress_on_device"}
+	}
+	form, err := c.UpdateForm(ctx, id, in)
 	if err != nil {
 		return nil, wrapAPIError(err)
 	}

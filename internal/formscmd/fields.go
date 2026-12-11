@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"sort"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -41,6 +42,13 @@ func parseFieldArgs(args []string) fieldArgs {
 			f.err = fmt.Sprintf("--position=%q is not an integer", v)
 		}
 		f.in.Position = &n
+	}
+	column := func(v string) {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			f.err = fmt.Sprintf("--column-index=%q is not a column number (0, 1 or 2)", v)
+		}
+		f.in.ColumnIndex = &n
 	}
 	config := func(v string) {
 		if err := json.Unmarshal([]byte(v), &f.in.Config); err != nil || f.in.Config == nil {
@@ -105,6 +113,23 @@ func parseFieldArgs(args []string) fieldArgs {
 			i++
 		case strings.HasPrefix(a, "--body-html="):
 			f.in.BodyHTML = str(strings.TrimPrefix(a, "--body-html="))
+		case a == "--add-row-label" && i+1 < len(args):
+			f.in.AddRowLabel = str(args[i+1])
+			i++
+		case strings.HasPrefix(a, "--add-row-label="):
+			f.in.AddRowLabel = str(strings.TrimPrefix(a, "--add-row-label="))
+		case a == "--parent-id" && i+1 < len(args):
+			f.in.ParentFieldID = str(args[i+1])
+			i++
+		case strings.HasPrefix(a, "--parent-id="):
+			f.in.ParentFieldID = str(strings.TrimPrefix(a, "--parent-id="))
+		case a == "--top-level":
+			f.in.TopLevel = true
+		case a == "--column-index" && i+1 < len(args):
+			column(args[i+1])
+			i++
+		case strings.HasPrefix(a, "--column-index="):
+			column(strings.TrimPrefix(a, "--column-index="))
 		case a == "--idempotency-key" && i+1 < len(args):
 			f.idempotencyKey = args[i+1]
 			i++
@@ -131,6 +156,17 @@ func parseFieldArgs(args []string) fieldArgs {
 			f.err = "--locale needs one of the form's languages (haij forms get <form_id> lists them)"
 		}
 		f.in.Locale = *f.locale
+	}
+	// A blank --parent-id is refused rather than read as the top level,
+	// which --top-level names (haij#2641).
+	switch {
+	case f.err != "":
+	case f.in.ParentFieldID != nil && strings.TrimSpace(*f.in.ParentFieldID) == "":
+		f.err = "--parent-id needs the id of a columns or repeater field of the form; --top-level moves a field out of one"
+	case f.in.ParentFieldID != nil && f.in.TopLevel:
+		f.err = "--parent-id and --top-level contradict each other: give one"
+	case f.in.TopLevel && f.in.ColumnIndex != nil:
+		f.err = "--column-index has no meaning with --top-level: a top-level field has no column"
 	}
 	return f
 }
@@ -219,13 +255,80 @@ func runFieldsList(c *client.Client, args []string, stdout, stderr io.Writer, js
 	}
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "POS\tID\tTYPE\tLABEL\tPLACEHOLDER\tHINT\tREQUIRED")
-	for _, fl := range fields {
+	for _, row := range fieldTree(fields) {
+		fl := row.field
 		label := fl.Label
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%v\n", fl.Position, fl.ID, fl.Type,
+		pos := strconv.Itoa(fl.Position)
+		if row.child {
+			pos = "  " + pos
+			if row.column {
+				pos += fmt.Sprintf(" c%d", *fl.ColumnIndex)
+			}
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%v\n", pos, fl.ID, fl.Type,
 			text(fl, "label", &label), text(fl, "placeholder", fl.Placeholder), text(fl, "hint", fl.Hint), fl.Required)
 	}
 	_ = tw.Flush()
 	return 0
+}
+
+// treeRow is one line of the fields table: a field, and whether it sits
+// inside a columns or repeater field (child) and in one of a columns
+// field's columns (column).
+type treeRow struct {
+	field         client.FormField
+	child, column bool
+}
+
+// fieldTree orders fields as the form shows them: each top-level field
+// in position order, followed by the fields inside it, by column and
+// then position (haij#2641). haij nests one level only; a field whose
+// parent is not a top-level field of the list is shown at the top level,
+// so none is lost.
+func fieldTree(fields []client.FormField) []treeRow {
+	byID := make(map[string]client.FormField, len(fields))
+	for _, fl := range fields {
+		byID[fl.ID] = fl
+	}
+	isTop := func(fl client.FormField) bool {
+		p := fl.ParentFieldID
+		if p == nil || *p == fl.ID {
+			return true
+		}
+		_, known := byID[*p]
+		return !known
+	}
+	children := map[string][]client.FormField{}
+	var top []client.FormField
+	for _, fl := range fields {
+		if !isTop(fl) && isTop(byID[*fl.ParentFieldID]) {
+			children[*fl.ParentFieldID] = append(children[*fl.ParentFieldID], fl)
+			continue
+		}
+		top = append(top, fl)
+	}
+	col := func(fl client.FormField) int {
+		if fl.ColumnIndex == nil {
+			return 0
+		}
+		return *fl.ColumnIndex
+	}
+	sort.SliceStable(top, func(i, j int) bool { return top[i].Position < top[j].Position })
+	var rows []treeRow
+	for _, fl := range top {
+		rows = append(rows, treeRow{field: fl})
+		kids := children[fl.ID]
+		sort.SliceStable(kids, func(i, j int) bool {
+			if col(kids[i]) != col(kids[j]) {
+				return col(kids[i]) < col(kids[j])
+			}
+			return kids[i].Position < kids[j].Position
+		})
+		for _, k := range kids {
+			rows = append(rows, treeRow{field: k, child: true, column: fl.Type == "columns" && k.ColumnIndex != nil})
+		}
+	}
+	return rows
 }
 
 func runFieldsAdd(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
@@ -267,8 +370,9 @@ func runFieldsUpdate(c *client.Client, args []string, stdout, stderr io.Writer, 
 		return emit(envelope.Failure("validation_failed", f.err, nil), stdout, stderr, jsonMode, 2)
 	case f.formID == "" || f.fieldID == "":
 		return emit(envelope.Failure("missing_arguments", "haij forms fields update requires <field_id> and --form-id <form_id>", nil), stdout, stderr, jsonMode, 2)
-	case f.in.Config == nil && f.in.FieldType == nil && f.in.Required == nil && f.in.Position == nil && !fieldTextsSet(f.in):
-		return emit(envelope.Failure("nothing_to_update", "haij forms fields update needs at least one of --type, --label, --placeholder, --hint (or another text), --required, --position or --config", nil), stdout, stderr, jsonMode, 2)
+	case f.in.Config == nil && f.in.FieldType == nil && f.in.Required == nil && f.in.Position == nil && !fieldTextsSet(f.in) &&
+		f.in.ParentFieldID == nil && !f.in.TopLevel && f.in.ColumnIndex == nil:
+		return emit(envelope.Failure("nothing_to_update", "haij forms fields update needs at least one of --type, --label, --placeholder, --hint (or another text), --required, --position, --parent-id, --top-level, --column-index or --config", nil), stdout, stderr, jsonMode, 2)
 	}
 	field, err := c.UpdateFormField(context.Background(), f.formID, f.fieldID, f.in)
 	if err != nil {
@@ -319,6 +423,12 @@ func emitField(field *client.FormField, formID, summary string, replay *cmdutil.
 	}
 	fmt.Fprintf(stdout, "id:          %s\ntype:        %s\nlabel:       %s\nplaceholder: %s\nhint:        %s\nrequired:    %v\nposition:    %d\nconfig:      %s\n",
 		field.ID, field.Type, cmdutil.TerminalSafe(field.Label), opt(field.Placeholder), opt(field.Hint), field.Required, field.Position, cfg)
+	if field.ParentFieldID != nil {
+		fmt.Fprintf(stdout, "parent:      %s\n", cmdutil.TerminalSafe(*field.ParentFieldID))
+	}
+	if field.ColumnIndex != nil && field.ParentFieldID != nil {
+		fmt.Fprintf(stdout, "column:      %d\n", *field.ColumnIndex)
+	}
 	if len(field.Translations) > 0 {
 		fmt.Fprintln(stdout, "texts:")
 		renderTranslations(stdout, "  ", field.Translations, client.FieldTextKeys)
@@ -329,7 +439,7 @@ func emitField(field *client.FormField, formID, summary string, replay *cmdutil.
 // fieldTextsSet reports whether an add or update sets any field text.
 func fieldTextsSet(in client.FormFieldInput) bool {
 	return in.Label != nil || in.Placeholder != nil || in.Hint != nil || in.Prompt != nil ||
-		in.AltText != nil || in.PrivacyPolicyLabel != nil || in.BodyHTML != nil
+		in.AltText != nil || in.PrivacyPolicyLabel != nil || in.BodyHTML != nil || in.AddRowLabel != nil
 }
 
 var fieldsHelpText = `haij forms fields — a form's fields
@@ -338,19 +448,26 @@ Subcommands:
   list     List a form's fields by position (--form-id), with label,
            placeholder and hint; --locale L shows the ones stored in that
            language ("-" where it has none of its own); --json carries
-           every language's texts in translations
+           every language's texts in translations. A field inside a
+           columns or repeater field is listed under it, indented; a
+           columns child's column follows its position (c0, c1, c2)
   add      Add a field (--form-id, --type; --label, --required [true|false],
            --position, --placeholder, --hint, --config '<json>'); a bare
            --required means true; without --position it goes last. Pass
-           --idempotency-key to make a retry safe.
+           --idempotency-key to make a retry safe. --parent-id puts it
+           inside a columns or repeater field (--column-index: its column
+           in a columns field, from 0)
   update   Change a field (<field_id> --form-id; --required true|false).
            --config REPLACES the whole config: send every key you want kept.
+           --parent-id moves it into a columns or repeater field,
+           --top-level out of one; without --position it goes last there.
 
 Texts per language: on add and update, --label, --placeholder, --hint,
 --prompt (a dropdown's first line), --alt-text (an image's), --privacy-policy-label
-(a consent field's link text) and --body-html (a paragraph's content) are written
-in --locale, one of the form's languages (haij forms get lists them; default:
-the language the form's title is read in). "" removes that language's text.
+(a consent field's link text), --body-html (a paragraph's content) and
+--add-row-label (a repeater's Add button) are written in --locale, one of the
+form's languages (haij forms get lists them; default: the language the form's
+title is read in). "" removes that language's text.
 A choice's labels per language are in config.option_labels.
   remove   Delete a field for good, with its child fields and the
            conditions that use it (<field_id> --form-id)
@@ -362,7 +479,17 @@ Common config keys: options ["A","B"] (multiple_choice, dropdown, checkbox,
 radio), allow_other, min / max / step (number), min_date / max_date (date),
 max_stars (rating), max_size_mb / accepted_types (file_upload),
 column_count 2..3 (columns), consent_statement / privacy_policy_url /
-consent_kind data_processing|email_marketing (consent).
+consent_kind data_processing|email_marketing (consent), min_rows 0..50
+(default 1) / max_rows 1..50 (default 10) / fields_per_line 1..3 (default 2)
+(repeater).
+
+repeater: the respondent repeats the fields inside it, a row at a time
+("Add another"); add them with --parent-id <repeater_id>. They can be
+short_text, long_text, number, email, phone, date, dropdown, radio or
+checkbox. Its answer is a list of rows, each keyed by those fields' ids:
+{"<repeater_id>": [{"<field_id>": "Ada"}, …]}. A repeater is never required
+(min_rows says how many rows must be filled in), no show/hide rule reads it or
+a field inside it, and a field with show/hide rules cannot move into one.
 
 calculated: config formula, e.g. '{{quantity}} * {{unit_price}}'. A {{token}}
 is another field's English label as a slug ("Unit price" is unit_price);

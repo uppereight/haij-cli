@@ -219,12 +219,20 @@ haij forms fields remove <field_id> --form-id <form_id>
 haij forms fields update <field_id> --form-id <form_id> --locale de \
   --label "Ihr Name" --placeholder "Max Mustermann"
 haij forms fields list --form-id <form_id> --locale de   # de's own texts; "-" where none
+# A repeater: the respondent repeats the fields inside it, a row at a time
+haij forms fields add --form-id <form_id> --type repeater --label "Attendees" \
+  --config '{"min_rows":1,"max_rows":5}' --add-row-label "Add attendee" --json
+haij forms fields add --form-id <form_id> --parent-id <repeater_id> --type short_text --label "Name" --required --json
+haij forms fields add --form-id <form_id> --parent-id <repeater_id> --type email --label "Email" --json
+# Move a field into a columns field's second column, or back to the top level
+haij forms fields update <field_id> --form-id <form_id> --parent-id <columns_id> --column-index 1
+haij forms fields update <field_id> --form-id <form_id> --top-level
 ```
 
 Each field carries `placeholder` and `hint` beside `label` (read in the
 language of the form's title) and `translations`, every language's own texts
 (`label`, `placeholder`, `hint`, `prompt`, `alt_text`, `privacy_policy_label`,
-`body_html`). `fields add` and `fields update` write the texts given in
+`body_html`, `add_row_label`). `fields add` and `fields update` write the texts given in
 `--locale`, one of the form's languages, as `forms update` does; `""` removes
 that language's text. A choice's labels per language are in
 `config.option_labels`; removing or renaming a choice drops its labels in
@@ -234,7 +242,7 @@ translations.
 
 Field types: `short_text long_text name number email phone date
 multiple_choice dropdown checkbox radio consent file_upload rating
-likert_scale hidden calculated`, plus layout types that collect nothing: `heading
+likert_scale hidden calculated repeater`, plus layout types that collect nothing: `heading
 paragraph image divider spacer columns button`. `update --config`
 **replaces** the whole config, so send every key you want kept. `remove`
 is permanent and also deletes the field's child fields and the conditions
@@ -247,6 +255,26 @@ required; a formula that does not parse or names no single such field is a
 422 on `config`. `add` is not keyed (two dividers are a normal form): pass
 `--idempotency-key` when a retry must not add a second field. Fields can
 change on a published form.
+
+**Containers.** A `columns` or `repeater` field holds other fields: each
+carries `parent_field_id` (null at the top level) and `column_index` (its
+column in a columns field, from 0; always 0 in a repeater), and `position`
+counts among its siblings. `fields list` shows a container's fields under it,
+indented. `--parent-id` on `add` puts a field inside one; on `update` it moves
+one in, `--top-level` moves it out, and without `--position` it goes last
+there. A `repeater` takes `short_text`, `long_text`, `number`, `email`,
+`phone`, `date`, `dropdown`, `radio` and `checkbox` fields; its `config` has
+`min_rows` (0–50, default 1), `max_rows` (1–50, default 10) and
+`fields_per_line` (1–3, default 2), and `--add-row-label` is its Add button
+text, per language. It is never required: `min_rows` says how many rows must
+be there, and each field's own `--required` holds in every row. A show/hide
+rule can show or hide the whole repeater but reads neither it nor a field
+inside it, so a field with rules cannot move into one and a field a rule reads
+cannot become one (422). Its answer is a list of rows keyed by its fields'
+ids: `entries create --data '{"<repeater_id>":[{"<name_id>":"Ada","<email_id>":"ada@example.com"}]}'`;
+a refusal names the row (`row 2: Email …`). MCP: `haij_add_field` and
+`haij_update_field` take `parent_field_id` (null on update: the top level),
+`column_index` and `add_row_label`.
 
 ### `entries` — query and submit entries
 

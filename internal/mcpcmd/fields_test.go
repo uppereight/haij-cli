@@ -154,3 +154,55 @@ func TestMergeConfigLeavesInputsAlone(t *testing.T) {
 		t.Errorf("inputs modified: %v %v", cur, patch)
 	}
 }
+
+// TestFieldToolsParent: haij_add_field and haij_update_field send
+// parent_field_id, column_index and add_row_label; null on update moves
+// the field to the top level; a blank id is refused unsent (#79).
+func TestFieldToolsParent(t *testing.T) {
+	c, seen := fieldServer(t, 201, `{"data":{"id":"c1","type":"short_text","label":"Name","required":false,"position":1,"parent_field_id":"col1","column_index":1,"config":{}}}`)
+	h := newToolCallHandler(c)
+	if _, err := h(context.Background(), "haij_add_field", map[string]any{
+		"form_id": "form1", "type": "short_text", "label": "Name", "parent_field_id": "col1", "column_index": 1.0,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f := seen()[0].Body["field"]
+	if f["parent_field_id"] != "col1" || f["column_index"] != 1.0 {
+		t.Errorf("add body = %v", f)
+	}
+
+	if _, err := h(context.Background(), "haij_add_field", map[string]any{
+		"form_id": "form1", "type": "repeater", "label": "People", "add_row_label": "Add a person", "config": map[string]any{"max_rows": 3.0},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if f := seen()[1].Body["field"]; f["add_row_label"] != "Add a person" || f["field_type"] != "repeater" {
+		t.Errorf("repeater body = %v", f)
+	}
+
+	if _, err := h(context.Background(), "haij_update_field", map[string]any{
+		"form_id": "form1", "field_id": "c1", "parent_field_id": nil,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if f := seen()[2].Body["field"]; len(f) != 1 || f["parent_field_id"] != nil {
+		t.Errorf("move out body = %v", f)
+	} else if _, sent := f["parent_field_id"]; !sent {
+		t.Errorf("parent_field_id null not sent: %v", f)
+	}
+
+	n := len(seen())
+	for _, args := range []map[string]any{
+		{"form_id": "form1", "field_id": "c1", "parent_field_id": " "},
+		{"form_id": "form1", "field_id": "c1", "parent_field_id": 3.0},
+		{"form_id": "form1", "field_id": "c1", "column_index": -1.0},
+		{"form_id": "form1", "field_id": "c1", "column_index": 0.5},
+	} {
+		if _, err := h(context.Background(), "haij_update_field", args); err == nil {
+			t.Errorf("%v: accepted", args)
+		}
+	}
+	if len(seen()) != n {
+		t.Errorf("a refused call reached the server: %+v", seen()[n:])
+	}
+}

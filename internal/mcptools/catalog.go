@@ -185,7 +185,7 @@ var tools = []Tool{
 		Name:        "haij_list_fields",
 		Title:       "List form fields",
 		Annotations: Annotations{Title: "List form fields", ReadOnlyHint: true, IdempotentHint: true},
-		Description: "Lists a form's fields by position: id, type, label, placeholder, hint, required, position, config and translations, every language's own texts ({locale: {label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html}}, nothing filled in). A choice's labels per language are in config.option_labels.",
+		Description: "Lists a form's fields by position: id, type, label, placeholder, hint, required, position, parent_field_id, column_index, config and translations, every language's own texts ({locale: {label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html, add_row_label}}, nothing filled in). parent_field_id names the columns or repeater field a field sits in (null at the top level) and position counts among its siblings there; column_index is its column in a columns field (always 0 in a repeater, null at the top level). A choice's labels per language are in config.option_labels.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["form_id"],
@@ -199,7 +199,7 @@ var tools = []Tool{
 		Name:        "haij_add_field",
 		Title:       "Add form field",
 		Annotations: Annotations{Title: "Add form field", OpenWorldHint: true},
-		Description: "Adds a field to a form; without position it goes last. heading, paragraph, image, divider, spacer, columns and button are layout and collect no data. Choice fields (multiple_choice, dropdown, checkbox, radio) take config.options, a list of strings. A calculated field computes its value from config.formula over other answers: {{token}} names another field by its English label as a slug (\"Unit price\" is {{unit_price}}), with + - * / ( ), comparisons, AND, OR and SUM, MIN, MAX, ABS, ROUND(x, n), IF(cond, a, b); optional config.decimals (0-6, default 2), prefix, suffix, and visible (\"0\" hides it). A formula that does not parse or names no single numeric field is refused on config. Not deduplicated: pass idempotency_key to make a retry safe. Fields can be added to published forms too.",
+		Description: "Adds a field to a form; without position it goes last. heading, paragraph, image, divider, spacer, columns and button are layout and collect no data. Choice fields (multiple_choice, dropdown, checkbox, radio) take config.options, a list of strings. A calculated field computes its value from config.formula over other answers: {{token}} names another field by its English label as a slug (\"Unit price\" is {{unit_price}}), with + - * / ( ), comparisons, AND, OR and SUM, MIN, MAX, ABS, ROUND(x, n), IF(cond, a, b); optional config.decimals (0-6, default 2), prefix, suffix, and visible (\"0\" hides it). A formula that does not parse or names no single numeric field is refused on config. A repeater lets the respondent repeat the fields inside it, a row at a time: add it, then add its fields with parent_field_id set to its id (short_text, long_text, number, email, phone, date, dropdown, radio or checkbox); config.min_rows (0-50, default 1), max_rows (1-50, default 10), fields_per_line (1-3, default 2); add_row_label is its Add button text. Its answer is a list of rows, each keyed by its fields' ids. A repeater is never required, and no show/hide rule reads it or a field inside it. parent_field_id also puts a field in a columns field, in column column_index (from 0). Not deduplicated: pass idempotency_key to make a retry safe. Fields can be added to published forms too.",
 		InputSchema: withFieldTypes(`{
 			"type": "object",
 			"required": ["form_id", "type"],
@@ -216,6 +216,9 @@ var tools = []Tool{
 				"alt_text":             {"type": "string", "description": "An image field's text for screen readers."},
 				"privacy_policy_label": {"type": "string", "description": "A consent field's privacy-policy link text."},
 				"body_html":            {"type": "string", "description": "A paragraph field's content, as HTML."},
+				"add_row_label":        {"type": "string", "description": "A repeater's Add button text."},
+				"parent_field_id":      {"type": "string", "minLength": 1, "description": "The columns or repeater field to put this field in (haij_list_fields gives ids). Omitted: the top level."},
+				"column_index":         {"type": "integer", "minimum": 0, "description": "A columns field's column, from 0; omitted, the first. Always 0 inside a repeater."},
 				"config":          {"type": "object", "description": "Per-type settings, e.g. {\"options\": [\"S\", \"M\"]}, {\"min\": 0, \"max\": 10}, {\"max_stars\": 5}, {\"consent_kind\": \"email_marketing\"}."},
 				"idempotency_key": {"type": "string", "maxLength": 255, "description": "Optional; a repeat with the same key returns the first field."}
 			},
@@ -226,7 +229,7 @@ var tools = []Tool{
 		Name:        "haij_update_field",
 		Title:       "Update form field",
 		Annotations: Annotations{Title: "Update form field", IdempotentHint: true, OpenWorldHint: true},
-		Description: "Changes a form field; only the arguments given change. Its texts (label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html) are written in locale, one of the form's languages, and the other languages keep theirs; \"\" removes that language's own text. config is MERGED into the field's current config: the keys you send replace those keys, a key set to null is removed, every other key is kept. A choice's labels per language are config.option_labels.",
+		Description: "Changes a form field; only the arguments given change. parent_field_id moves it into a columns or repeater field, null out to the top level; without position it goes last there. A field with show/hide rules cannot move into a repeater, and a field a show/hide rule reads cannot become one. Its texts (label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html, add_row_label) are written in locale, one of the form's languages, and the other languages keep theirs; \"\" removes that language's own text. config is MERGED into the field's current config: the keys you send replace those keys, a key set to null is removed, every other key is kept. A choice's labels per language are config.option_labels.",
 		InputSchema: withFieldTypes(`{
 			"type": "object",
 			"required": ["form_id", "field_id"],
@@ -244,6 +247,9 @@ var tools = []Tool{
 				"alt_text":             {"type": "string", "description": "An image field's text for screen readers."},
 				"privacy_policy_label": {"type": "string", "description": "A consent field's privacy-policy link text."},
 				"body_html":            {"type": "string", "description": "A paragraph field's content, as HTML."},
+				"add_row_label":        {"type": "string", "description": "A repeater's Add button text."},
+				"parent_field_id":      {"type": ["string", "null"], "minLength": 1, "description": "The columns or repeater field to move this field into; null moves it to the top level."},
+				"column_index":         {"type": "integer", "minimum": 0, "description": "A columns field's column, from 0."},
 				"config":      {"type": "object", "description": "Keys to set; null removes a key."}
 			},
 			"additionalProperties": false

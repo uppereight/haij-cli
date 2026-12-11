@@ -158,7 +158,7 @@ var FormTextKeys = []string{"title", "description", "submit_button_label", "succ
 	"back_button_label", "next_button_label", "respondent_confirmation_message", "save_progress_button_label"}
 
 // FieldTextKeys are the field texts haij keeps per language.
-var FieldTextKeys = []string{"label", "placeholder", "hint", "prompt", "alt_text", "privacy_policy_label", "body_html"}
+var FieldTextKeys = []string{"label", "placeholder", "hint", "prompt", "alt_text", "privacy_policy_label", "body_html", "add_row_label"}
 
 // FormPage is the cursor-paginated forms.list response.
 type FormPage struct {
@@ -376,8 +376,14 @@ type FormField struct {
 	Translations map[string]map[string]string `json:"translations,omitempty"`
 	Required     bool                         `json:"required"`
 	Position     int                          `json:"position"`
-	Config       map[string]any               `json:"config"`
-	CreatedAt    string                       `json:"created_at,omitempty"`
+	// ParentFieldID is the columns or repeater field this field sits in,
+	// null at the top level; ColumnIndex its column there (always 0 in a
+	// repeater), null at the top level (haij#2641). Position counts among
+	// its siblings. A repeater's fields answer inside its rows.
+	ParentFieldID *string        `json:"parent_field_id"`
+	ColumnIndex   *int           `json:"column_index"`
+	Config        map[string]any `json:"config"`
+	CreatedAt     string         `json:"created_at,omitempty"`
 }
 
 // FormFieldInput is the create/update body, sent under "field". On
@@ -398,7 +404,35 @@ type FormFieldInput struct {
 	AltText            *string        `json:"alt_text,omitempty"`
 	PrivacyPolicyLabel *string        `json:"privacy_policy_label,omitempty"`
 	BodyHTML           *string        `json:"body_html,omitempty"`
+	AddRowLabel        *string        `json:"add_row_label,omitempty"`
 	Config             map[string]any `json:"config,omitempty"`
+	// ParentFieldID puts the field inside a columns or repeater field of
+	// the form; TopLevel (update only) sends parent_field_id null, which
+	// moves it out to the top level. ColumnIndex is a columns child's
+	// column, from 0 (haij#2641).
+	ParentFieldID *string `json:"-"`
+	TopLevel      bool    `json:"-"`
+	ColumnIndex   *int    `json:"column_index,omitempty"`
+}
+
+// MarshalJSON writes parent_field_id as the id, as null with TopLevel,
+// or not at all: a pointer alone cannot tell "move to the top level"
+// from "leave it where it is".
+func (in FormFieldInput) MarshalJSON() ([]byte, error) {
+	type plain FormFieldInput
+	b, err := json.Marshal(plain(in))
+	if err != nil || (in.ParentFieldID == nil && !in.TopLevel) {
+		return b, err
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	m["parent_field_id"] = json.RawMessage("null")
+	if in.ParentFieldID != nil {
+		m["parent_field_id"], _ = json.Marshal(*in.ParentFieldID)
+	}
+	return json.Marshal(m)
 }
 
 // ListFormFields returns every field of a form, by position (not paginated).

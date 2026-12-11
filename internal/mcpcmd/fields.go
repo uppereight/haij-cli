@@ -79,9 +79,10 @@ func handleUpdateField(ctx context.Context, c *client.Client, args map[string]an
 	}
 	if in.FieldType == nil && in.Label == nil && in.Required == nil && in.Position == nil &&
 		in.Placeholder == nil && in.Hint == nil && in.Prompt == nil && in.AltText == nil &&
-		in.PrivacyPolicyLabel == nil && in.BodyHTML == nil && in.Config == nil {
+		in.PrivacyPolicyLabel == nil && in.BodyHTML == nil && in.AddRowLabel == nil && in.Config == nil &&
+		in.ParentFieldID == nil && !in.TopLevel && in.ColumnIndex == nil {
 		return nil, &codedError{code: "validation_failed", status: 422,
-			message: "nothing to update: give type, a text (label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html), required, position or config"}
+			message: "nothing to update: give type, a text (label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html, add_row_label), required, position, parent_field_id, column_index or config"}
 	}
 	field, err := c.UpdateFormField(ctx, formID, fieldID, in)
 	if err != nil {
@@ -123,6 +124,30 @@ func fieldInput(args map[string]any) (client.FormFieldInput, error) {
 	in.AltText = str("alt_text")
 	in.PrivacyPolicyLabel = str("privacy_policy_label")
 	in.BodyHTML = str("body_html")
+	in.AddRowLabel = str("add_row_label")
+	// parent_field_id: an id puts the field in a columns or repeater field,
+	// null moves it out to the top level (haij#2641). Blank is refused
+	// rather than read as either.
+	if v, ok := args["parent_field_id"]; ok {
+		switch p := v.(type) {
+		case nil:
+			in.TopLevel = true
+		case string:
+			if strings.TrimSpace(p) == "" {
+				return in, &codedError{code: "validation_failed", status: 422, message: "parent_field_id must be the id of a columns or repeater field of the form, or null for the top level"}
+			}
+			in.ParentFieldID = &p
+		default:
+			return in, &codedError{code: "validation_failed", status: 422, message: "parent_field_id must be a string or null"}
+		}
+	}
+	if v, ok := args["column_index"].(float64); ok {
+		if v != float64(int(v)) || v < 0 {
+			return in, &codedError{code: "validation_failed", status: 422, message: fmt.Sprintf("column_index must be a whole number from 0, got %v", v)}
+		}
+		n := int(v)
+		in.ColumnIndex = &n
+	}
 	// locale names one of the form's languages (haij#2568). Given blank, it
 	// is refused rather than read as "the default language".
 	if v, ok := args["locale"].(string); ok {

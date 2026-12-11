@@ -96,7 +96,6 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 }
 
 func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
-	args, legacy := cmdutil.TakeLegacyEnvelope(args, stderr)
 	limit := 0
 	cursor := ""
 	for i := 0; i < len(args); i++ {
@@ -124,11 +123,6 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 	}
 
 	if jsonMode {
-		data := map[string]any{
-			"data":        page.Data,
-			"has_more":    page.HasMore,
-			"next_cursor": page.NextCursor,
-		}
 		crumbs := []envelope.Breadcrumb{}
 		if page.HasMore {
 			crumbs = append(crumbs, envelope.Breadcrumb{Action: "next page", Cmd: "haij webhooks list --cursor " + page.NextCursor})
@@ -136,7 +130,7 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 		crumbs = append(crumbs, envelope.Breadcrumb{Action: "create webhook", Cmd: "haij webhooks create --url <url> --events form.created"})
 		env := cmdutil.ListSuccess(page.Data, page.HasMore, page.NextCursor,
 			fmt.Sprintf("Listed %d webhook%s", len(page.Data), pluralS(len(page.Data))),
-			crumbs, legacy, data)
+			crumbs)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
@@ -382,7 +376,6 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 }
 
 func runDeliveries(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
-	args, legacy := cmdutil.TakeLegacyEnvelope(args, stderr)
 	opts := client.ListWebhookDeliveriesOptions{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -425,7 +418,6 @@ func runDeliveries(c *client.Client, args []string, stdout, stderr io.Writer, js
 		return emitWebhookError(err, stdout, stderr, jsonMode)
 	}
 	if jsonMode {
-		data := map[string]any{"data": page.Data, "has_more": page.HasMore, "next_cursor": page.NextCursor}
 		crumbs := []envelope.Breadcrumb{}
 		if page.HasMore {
 			next := "haij webhooks deliveries"
@@ -444,7 +436,7 @@ func runDeliveries(c *client.Client, args []string, stdout, stderr io.Writer, js
 			}
 		}
 		env := cmdutil.ListSuccess(page.Data, page.HasMore, page.NextCursor,
-			fmt.Sprintf("Listed %d deliver%s", len(page.Data), pluralY(len(page.Data))), crumbs, legacy, data)
+			fmt.Sprintf("Listed %d deliver%s", len(page.Data), pluralY(len(page.Data))), crumbs)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0

@@ -663,33 +663,3 @@ func TestForms_ProfileFlagDispatchesToDifferentTenants(t *testing.T) {
 		t.Fatal("test bug: staging + prod servers share a URL — cannot distinguish dispatch")
 	}
 }
-
-// TestForms_ListLegacyEnvelope pins #41: forms list kept its list at
-// data.forms before 0.13; --legacy-envelope and HAIJ_LEGACY_ENVELOPE=1
-// give that shape back for one release.
-func TestForms_ListLegacyEnvelope(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":[{"id":"01","title":"a"}],"has_more":false,"next_cursor":null}`))
-	}))
-	defer srv.Close()
-	configHome(t)
-	writeProfile(t, srv.URL, "test-token")
-
-	for _, c := range []struct {
-		args []string
-		env  string
-	}{
-		{[]string{"list", "--legacy-envelope", "--json"}, ""},
-		{[]string{"list", "--json"}, "1"},
-	} {
-		t.Setenv("HAIJ_LEGACY_ENVELOPE", c.env)
-		var stdout, stderr bytes.Buffer
-		if exit := RunWith(c.args, "", false, &stdout, &stderr, stubFactory(srv)); exit != 0 {
-			t.Fatalf("%v env=%q: exit=%d", c.args, c.env, exit)
-		}
-		if out := stdout.String(); !strings.Contains(out, `"data":{"forms":[{"id":"01"`) || strings.Contains(out, `"meta"`) {
-			t.Errorf("%v env=%q: %s", c.args, c.env, out)
-		}
-	}
-}

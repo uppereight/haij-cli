@@ -40,9 +40,8 @@ false`, so one loop serves every list. Other commands have no `meta`.
 
 Before 0.13 the list sat one level down (`.data.data[]`, and
 `.data.forms[]` for `forms list`) with `has_more` / `next_cursor` beside
-it. `--legacy-envelope` on a list command, or `HAIJ_LEGACY_ENVELOPE=1`,
-gives that shape back for the 0.13 releases only, with a warning on
-stderr; it goes in 0.14. Move scripts to `.data[]` and `.meta`.
+it. That shape is gone since 0.14: `--legacy-envelope` is refused and
+`HAIJ_LEGACY_ENVELOPE=1` only prints a warning. Read `.data[]` and `.meta`.
 
 **A replayed write** carries `"replayed": true` (absent otherwise). haij
 answered from its Idempotency-Key cache, so the command changed nothing

@@ -114,7 +114,7 @@ var tools = []Tool{
 		Name:        "haij_get_form",
 		Title:       "Get form",
 		Annotations: Annotations{Title: "Get form", ReadOnlyHint: true, IdempotentHint: true},
-		Description: "Returns a form and its fields by id. embed_token is the value for <haij-form token> (drafts have one too); widget_url is the published form's public link (null otherwise). locales lists the form's languages and translations every language's own texts, the form's ({locale: {title, description, submit_button_label, …}}) and each field's ({locale: {label, placeholder, hint, …}}), nothing filled in: check a translation here rather than on the form's page. title, description and each field's label, placeholder and hint are read in English when the form has English, else in its own language. Tenant-scoped — RLS hides forms from other companies.",
+		Description: "Returns a form and its fields by id. embed_token is the value for <haij-form token> (drafts have one too); widget_url is the published form's public link (null otherwise). locales lists the form's languages and translations every language's own texts, the form's ({locale: {title, description, submit_button_label, …}}) and each field's ({locale: {label, placeholder, hint, …}}), nothing filled in: check a translation here rather than on the form's page. title, description and each field's label, placeholder and hint are read in English when the form has English, else in its own language: write_locale, where a text write without a locale lands. sections lists the form's sections (pages) in order, each {id, position, title, translations}; they are read-only here. Tenant-scoped — RLS hides forms from other companies.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["form_id"],
@@ -155,7 +155,7 @@ var tools = []Tool{
 				"description":  {"type": "string", "description": "An empty string clears it."},
 				"display_mode": {"type": "string", "enum": ["all_on_page", "one_per_page", "hybrid"], "description": "How respondents page through the form."},
 				"save_progress_on_device": {"type": "boolean", "description": "Show \"Save and continue later\", which keeps a respondent's answers in their own browser on that device for 30 days. Omitted, the stored value stays."},
-				"locale":                  {"type": "string", "minLength": 1, "description": "The language the texts are written in: one of the form's locales (haij_get_form). Omitted: the language the title is read in (English when the form has English)."},
+				"locale":                  {"type": "string", "minLength": 1, "description": "The language the texts are written in: one of the form's locales (haij_get_form). Omitted: the form's write_locale, the language the title is read in (English when the form has English)."},
 				"submit_button_label":     {"type": "string"},
 				"success_title":           {"type": "string"},
 				"success_message":         {"type": "string"},

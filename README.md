@@ -85,16 +85,16 @@ where you want your stored profiles.
 
 ## Upgrading to 0.14
 
-`--legacy-envelope` and `HAIJ_LEGACY_ENVELOPE` are removed in 0.14. Since 0.13.0 a list
-command's `--json` puts the list at `data` and its paging at `meta`:
+0.14 removed `--legacy-envelope` and `HAIJ_LEGACY_ENVELOPE`. A list command's `--json`
+puts the list at `data` and its paging at `meta`, as it has since 0.13.0:
 
 ```bash
 haij forms list --json | jq '.data[]'               # was .data.forms[] before 0.13
 haij contacts list --json | jq '.meta.next_cursor'   # was .data.next_cursor
 ```
 
-The flag and the variable give the pre-0.13 shape back, with a warning on stderr, for
-the 0.13 releases only. Move scripts to `.data[]` and `.meta` before upgrading.
+The pre-0.13 shape is no longer available: `--legacy-envelope` is refused (exit 2,
+`invalid_flag`) and `HAIJ_LEGACY_ENVELOPE=1` only prints a warning on stderr.
 
 ## Add-ons
 

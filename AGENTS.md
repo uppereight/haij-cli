@@ -44,8 +44,8 @@ daily). Nothing else is gated. There is no dev server.
   JSON envelope every `--json` command emits. `replayed: true` marks an answer haij
   served from its Idempotency-Key cache (#47).
   A list command puts the plain list at `data` and its paging in `meta`
-  through `cmdutil.ListSuccess`, and takes `--legacy-envelope` (the pre-0.13
-  shape) until 0.14 (#41).
+  through `cmdutil.ListSuccess` (#41; 0.14 dropped `--legacy-envelope`, the
+  pre-0.13 shape).
 - `internal/profile/` — `~/.config/haij/config.json` profiles and entitlement cache.
 - `internal/mcpserve/`, `internal/mcptools/` — the JSON-RPC stdio server and its
   tool catalogue.

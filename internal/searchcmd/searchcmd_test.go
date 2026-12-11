@@ -168,23 +168,3 @@ func TestSearchServerValidation(t *testing.T) {
 		t.Errorf("exit=%d stdout=%s", exit, stdout.String())
 	}
 }
-
-// TestSearchLegacyEnvelope pins #41: --legacy-envelope is never part of
-// the query, and it gives back the pre-0.13 page object.
-func TestSearchLegacyEnvelope(t *testing.T) {
-	t.Setenv("HAIJ_LEGACY_ENVELOPE", "")
-	srv, seen := server(t, 200, twoHits)
-	var stdout, stderr bytes.Buffer
-	if exit := RunWith([]string{"lead", "--legacy-envelope", "--json"}, "", false, &stdout, &stderr, stubFactory(srv)); exit != 0 {
-		t.Fatalf("exit=%d stderr=%s", exit, stderr.String())
-	}
-	if q := (*seen)[0].Get("q"); q != "lead" {
-		t.Errorf("query = %q, want lead", q)
-	}
-	if out := stdout.String(); !strings.Contains(out, `"data":{"data":[`) || strings.Contains(out, `"meta"`) {
-		t.Errorf("legacy shape = %s", out)
-	}
-	if !strings.Contains(stderr.String(), "warning:") {
-		t.Errorf("no deprecation warning on stderr: %q", stderr.String())
-	}
-}

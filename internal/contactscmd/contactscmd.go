@@ -201,7 +201,6 @@ func filterArgs(f client.ContactFilter) string {
 }
 
 func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
-	args, legacy := cmdutil.TakeLegacyEnvelope(args, stderr)
 	opts := client.ListContactsOptions{}
 	for i := 0; i < len(args); i++ {
 		if n := parseFilter(&opts.ContactFilter, args, i); n > 0 {
@@ -235,11 +234,6 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 		return emitError(err, stdout, stderr, jsonMode)
 	}
 	if jsonMode {
-		data := map[string]any{
-			"data":        page.Data,
-			"has_more":    page.HasMore,
-			"next_cursor": page.NextCursor,
-		}
 		crumbs := []envelope.Breadcrumb{}
 		summary := fmt.Sprintf("Listed %d contact%s", len(page.Data), pluralS(len(page.Data)))
 		if page.HasMore {
@@ -255,7 +249,7 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 			envelope.Breadcrumb{Action: "count matches", Cmd: "haij contacts count" + filterArgs(opts.ContactFilter)},
 			envelope.Breadcrumb{Action: "find or create a contact", Cmd: "haij contacts upsert --email <email>"},
 		)
-		env := cmdutil.ListSuccess(page.Data, page.HasMore, page.NextCursor, summary, crumbs, legacy, data)
+		env := cmdutil.ListSuccess(page.Data, page.HasMore, page.NextCursor, summary, crumbs)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0

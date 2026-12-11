@@ -31,7 +31,8 @@ import (
 type Server struct {
 	Next http.Handler
 	// ReplayHeader makes a replay carry `Idempotent-Replayed: true`, as
-	// haij does once haij#2571 ships. Off, a replay looks like today's.
+	// haij does since haij#2571. Off, a replay looks like an older
+	// server's, which the CLI still recognises (client.ReplayHeader).
 	ReplayHeader bool
 
 	mu      sync.Mutex

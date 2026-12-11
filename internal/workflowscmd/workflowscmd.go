@@ -113,7 +113,6 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 }
 
 func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
-	args, legacy := cmdutil.TakeLegacyEnvelope(args, stderr)
 	limit := 0
 	cursor := ""
 	for i := 0; i < len(args); i++ {
@@ -142,11 +141,6 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 	}
 
 	if jsonMode {
-		data := map[string]any{
-			"data":        page.Data,
-			"has_more":    page.HasMore,
-			"next_cursor": page.NextCursor,
-		}
 		crumbs := []envelope.Breadcrumb{}
 		if page.HasMore {
 			crumbs = append(crumbs, envelope.Breadcrumb{
@@ -159,7 +153,7 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 		)
 		env := cmdutil.ListSuccess(page.Data, page.HasMore, page.NextCursor,
 			fmt.Sprintf("Listed %d workflow%s", len(page.Data), pluralS(len(page.Data))),
-			crumbs, legacy, data)
+			crumbs)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0

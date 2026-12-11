@@ -136,6 +136,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if exit, rejected := rejectUnknownFlag(rest, subJSON, stdout, stderr); rejected {
 		return exit
 	}
+	// HAIJ_LEGACY_ENVELOPE asked 0.13's list commands for the old JSON
+	// shape (#41); 0.14 ignores it, so a script that still sets it is
+	// told once per run rather than handed the new shape silently.
+	if subJSON {
+		switch strings.ToLower(strings.TrimSpace(os.Getenv("HAIJ_LEGACY_ENVELOPE"))) {
+		case "1", "true":
+			fmt.Fprintln(stderr, "warning: HAIJ_LEGACY_ENVELOPE has no effect since haij 0.14: "+legacyEnvelopeGone)
+		}
+	}
 
 	switch rest[0] {
 	case "commands":
@@ -263,6 +272,10 @@ func runAddon(rest []string, jsonMode bool, profileFlag string, stdout, stderr i
 	return 0, true
 }
 
+// legacyEnvelopeGone says where a list's JSON went when 0.14 dropped
+// --legacy-envelope and HAIJ_LEGACY_ENVELOPE (#41).
+const legacyEnvelopeGone = "a list command's --json puts the list at .data[] and its paging at .meta.has_more / .meta.next_cursor"
+
 // rejectUnknownFlag checks the arguments after the command words against
 // the command's catalogue row. The first one that starts with "--" and is
 // not one of the row's flags or hidden flags, --json or --profile ends
@@ -286,9 +299,11 @@ func rejectUnknownFlag(rest []string, jsonMode bool, stdout, stderr io.Writer) (
 		if known[name] {
 			continue
 		}
-		env := envelope.Failure(
-			"invalid_flag",
-			fmt.Sprintf("%s: unknown flag %s (accepts %s)", strings.TrimPrefix(cmd.Name, "haij "), name, strings.Join(cmd.FlagNames(), ", ")),
+		msg := fmt.Sprintf("%s: unknown flag %s (accepts %s)", strings.TrimPrefix(cmd.Name, "haij "), name, strings.Join(cmd.FlagNames(), ", "))
+		if name == "--legacy-envelope" {
+			msg = fmt.Sprintf("%s: --legacy-envelope was removed in haij 0.14: %s", strings.TrimPrefix(cmd.Name, "haij "), legacyEnvelopeGone)
+		}
+		env := envelope.Failure("invalid_flag", msg,
 			map[string]any{"command": cmd.Name, "flag": name, "accepts": cmd.FlagNames()},
 		)
 		env.Breadcrumbs = []envelope.Breadcrumb{{Action: "see usage", Cmd: cmd.Name + " --help"}}

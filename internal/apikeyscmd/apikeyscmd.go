@@ -74,7 +74,6 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 }
 
 func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
-	_, legacy := cmdutil.TakeLegacyEnvelope(args, stderr)
 	page, err := c.ListAPIKeys(context.Background())
 	if err != nil {
 		return cmdutil.EmitClientError(err, stdout, stderr, jsonMode, nil)
@@ -85,7 +84,7 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 			fmt.Sprintf("Listed %d api key%s", len(page.Data), pluralS(len(page.Data))),
 			[]envelope.Breadcrumb{
 				{Action: "create api key", Cmd: "haij apikeys create --label ci-bot --scopes read,write"},
-			}, legacy, map[string]any{"data": page.Data})
+			})
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0

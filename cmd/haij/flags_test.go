@@ -143,3 +143,30 @@ func TestDefinitionReachesItsRefusal(t *testing.T) {
 		}
 	}
 }
+
+// TestLegacyEnvelopeRemoved: 0.14 dropped --legacy-envelope (#41). It is
+// refused as any unknown flag is (exit 2, invalid_flag, no request), with
+// a message that says where the list went; HAIJ_LEGACY_ENVELOPE=1 earns
+// a warning instead of being ignored silently.
+func TestLegacyEnvelopeRemoved(t *testing.T) {
+	hits, _ := helpFixture(t)
+	var stdout, stderr bytes.Buffer
+	if exit := run([]string{"forms", "list", "--legacy-envelope", "--json"}, &stdout, &stderr); exit != 2 || hits.Load() != 0 {
+		t.Fatalf("exit=%d requests=%d, want 2 and 0", exit, hits.Load())
+	}
+	out := stdout.String()
+	if !strings.Contains(out, `"code":"invalid_flag"`) || !strings.Contains(out, "--legacy-envelope was removed in haij 0.14") || !strings.Contains(out, ".meta.next_cursor") {
+		t.Errorf("stdout = %s", out)
+	}
+
+	t.Setenv("HAIJ_LEGACY_ENVELOPE", "1")
+	stdout.Reset()
+	stderr.Reset()
+	run([]string{"commands", "--json"}, &stdout, &stderr)
+	if !strings.Contains(stderr.String(), "warning: HAIJ_LEGACY_ENVELOPE has no effect since haij 0.14") {
+		t.Errorf("stderr = %q", stderr.String())
+	}
+	if strings.Contains(stdout.String(), "HAIJ_LEGACY_ENVELOPE has no effect") {
+		t.Errorf("the warning reached stdout")
+	}
+}

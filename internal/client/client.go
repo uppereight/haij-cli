@@ -128,9 +128,29 @@ type Form struct {
 	// its own language. Absent on the publication and archival answers.
 	Locales      []string                     `json:"locales,omitempty"`
 	Translations map[string]map[string]string `json:"translations,omitempty"`
+	// WriteLocale is the language a text write without a locale lands in:
+	// the one Title is read in (haij#2659). Empty from an older server.
+	WriteLocale string `json:"write_locale,omitempty"`
+	// Sections come with GetForm only, in position order: the pages a
+	// form in the "Sections" layout shows one at a time (haij#2661).
+	// Read-only for now (#80).
+	Sections []FormSection `json:"sections,omitempty"`
 	// Fields come with GetForm only, in position order.
 	Fields []FormField `json:"fields,omitempty"`
 }
+
+// FormSection is one section (page) of a form. Title is read in the
+// form's write locale; Translations holds every language's own title,
+// nothing filled in.
+type FormSection struct {
+	ID           string                       `json:"id"`
+	Position     int                          `json:"position"`
+	Title        string                       `json:"title"`
+	Translations map[string]map[string]string `json:"translations,omitempty"`
+}
+
+// SectionTextKeys are the section texts haij keeps per language.
+var SectionTextKeys = []string{"title"}
 
 // FormTextKeys are the form texts haij keeps per language (haij#2568),
 // in the order the CLI shows them.

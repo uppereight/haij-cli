@@ -1002,9 +1002,19 @@ func renderFormDetail(out io.Writer, form *client.Form) {
 	if len(form.Locales) > 0 {
 		fmt.Fprintf(out, "locales:      %s\n", cmdutil.TerminalSafe(strings.Join(form.Locales, ", ")))
 	}
+	if form.WriteLocale != "" {
+		fmt.Fprintf(out, "write_locale: %s\n", cmdutil.TerminalSafe(form.WriteLocale))
+	}
 	if len(form.Translations) > 0 {
 		fmt.Fprintln(out, "texts:")
 		renderTranslations(out, "  ", form.Translations, client.FormTextKeys)
+	}
+	if len(form.Sections) > 0 {
+		fmt.Fprintln(out, "sections:")
+		for _, s := range form.Sections {
+			fmt.Fprintf(out, "  %d. %s (id %s)\n", s.Position, cmdutil.TerminalSafe(s.Title), cmdutil.TerminalSafe(s.ID))
+			renderTranslations(out, "     ", s.Translations, client.SectionTextKeys)
+		}
 	}
 	if form.PublishedAt != "" {
 		fmt.Fprintf(out, "published_at: %s\n", form.PublishedAt)
@@ -1049,8 +1059,9 @@ Subcommands:
             --back-button-label, --next-button-label,
             --respondent-confirmation-message, --save-progress-button-label) in
             --locale, one of the form's languages (default: the language its
-            title is read in); "" removes that language's text. get shows
-            every language's texts
+            title is read in, get's write_locale); "" removes that
+            language's text. get shows every language's texts and the
+            form's sections
   fields    List, add, update and remove a form's fields (haij forms fields --help)
 
 Common flags:

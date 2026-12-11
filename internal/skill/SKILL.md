@@ -168,8 +168,11 @@ the app), and `translations` holds every language's own texts, nothing filled
 in: `{"en": {"title": …, "description": …, "submit_button_label": …}, "sv": {…}}`.
 `forms get` shows them (`--json`: `data.locales`, `data.translations`, and
 `data.fields[]` with each field's). `title` and `description` are read in
-English when the form has English, else in its own language. Check a
-translation here, not on the form's page.
+English when the form has English, else in its own language, which
+`write_locale` names. Check a translation here, not on the form's page.
+`forms get` also lists the form's sections (`data.sections[]`: `id`,
+`position`, `title`, `translations`), the pages a form in the Sections layout
+shows one at a time; the CLI cannot create or change them yet.
 
 ```bash
 haij forms update <form_id> --locale sv --title "Kontakta oss" \
@@ -181,7 +184,9 @@ haij forms update <form_id> --locale sv --title "Kontakta oss" \
 `--success-message`, `--back-button-label`, `--next-button-label`,
 `--respondent-confirmation-message`, `--save-progress-button-label`) in that
 language, which must be one of the form's `locales`; the other languages keep
-theirs. Without `--locale` they go to the language `title` is read in. `""`
+theirs. Without `--locale` they go to `write_locale`, the language `title`
+is read in. `locale` is sent inside the form (or field) object, never beside
+it; haij refuses one outside. `""`
 removes that language's own text (its page then shows the widget's
 fallback); `title` is never blank. A language the form does not have is
 `validation_failed` and nothing is saved. MCP: `haij_update_form` takes

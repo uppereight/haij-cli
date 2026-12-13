@@ -18,9 +18,8 @@ HAIJ_RELEASE_INSTALL=<install path, if the maintainer gave you one> \
 ```
 
 - No version: the next patch after the last `v*` tag. Give one for a minor or
-  major (`scripts/cut-release.sh 0.14.0`). 0.14.0 drops `--legacy-envelope`
-  (#41); `.github/release-notes.md` carries its breaking-change note, to be
-  emptied after 0.14.0 is out.
+  major (`scripts/cut-release.sh 0.15.0`). `.github/release-notes.md` is put
+  ahead of the generated notes; empty it once its note no longer applies.
 - It takes about five minutes. Run it with a long timeout or in the
   background, and do not start other git work in this checkout meanwhile.
 - `--dry-run` runs only the preflight and the checks.

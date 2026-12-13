@@ -125,6 +125,13 @@ func parseFieldArgs(args []string) fieldArgs {
 			f.in.ParentFieldID = str(strings.TrimPrefix(a, "--parent-id="))
 		case a == "--top-level":
 			f.in.TopLevel = true
+		case a == "--page-id" && i+1 < len(args):
+			f.in.FormPageID = str(args[i+1])
+			i++
+		case strings.HasPrefix(a, "--page-id="):
+			f.in.FormPageID = str(strings.TrimPrefix(a, "--page-id="))
+		case a == "--no-page":
+			f.in.NoPage = true
 		case a == "--column-index" && i+1 < len(args):
 			column(args[i+1])
 			i++
@@ -167,6 +174,10 @@ func parseFieldArgs(args []string) fieldArgs {
 		f.err = "--parent-id and --top-level contradict each other: give one"
 	case f.in.TopLevel && f.in.ColumnIndex != nil:
 		f.err = "--column-index has no meaning with --top-level: a top-level field has no column"
+	case f.in.FormPageID != nil && strings.TrimSpace(*f.in.FormPageID) == "":
+		f.err = "--page-id needs the id of one of the form's sections (haij forms pages list); --no-page takes a field off its section"
+	case f.in.FormPageID != nil && f.in.NoPage:
+		f.err = "--page-id and --no-page contradict each other: give one"
 	}
 	return f
 }
@@ -252,8 +263,13 @@ func runFieldsList(c *client.Client, args []string, stdout, stderr io.Writer, js
 		}
 		return cmdutil.TerminalSafe(*read)
 	}
+	section := sectionColumn(c, f.formID, fields)
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "POS\tID\tTYPE\tLABEL\tPLACEHOLDER\tHINT\tREQUIRED")
+	head := "POS\tID\tTYPE\tLABEL\tPLACEHOLDER\tHINT\tREQUIRED"
+	if section != nil {
+		head += "\tSECTION"
+	}
+	fmt.Fprintln(tw, head)
 	for _, row := range fieldTree(fields) {
 		fl := row.field
 		label := fl.Label
@@ -264,11 +280,49 @@ func runFieldsList(c *client.Client, args []string, stdout, stderr io.Writer, js
 				pos += fmt.Sprintf(" c%d", *fl.ColumnIndex)
 			}
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%v\n", pos, fl.ID, fl.Type,
+		line := fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%v", pos, fl.ID, fl.Type,
 			text(fl, "label", &label), text(fl, "placeholder", fl.Placeholder), text(fl, "hint", fl.Hint), fl.Required)
+		if section != nil {
+			// A field in a container is on its container's section.
+			s := ""
+			if !row.child {
+				s = section(fl.FormPageID)
+			}
+			line += "\t" + s
+		}
+		fmt.Fprintln(tw, line)
 	}
 	_ = tw.Flush()
 	return 0
+}
+
+// sectionColumn returns how fields list names a field's section, or nil
+// when no field is on one (no column then). A section is named by its
+// position, as forms pages list shows it; "-" is none. The positions
+// cost one more request; should it fail, the section's id is shown.
+func sectionColumn(c *client.Client, formID string, fields []client.FormField) func(*string) string {
+	on := false
+	for _, fl := range fields {
+		on = on || fl.FormPageID != nil
+	}
+	if !on {
+		return nil
+	}
+	pos := map[string]string{}
+	if pages, err := c.ListFormPages(context.Background(), formID); err == nil {
+		for _, p := range pages {
+			pos[p.ID] = strconv.Itoa(p.Position)
+		}
+	}
+	return func(id *string) string {
+		switch {
+		case id == nil:
+			return "-"
+		case pos[*id] != "":
+			return pos[*id]
+		}
+		return cmdutil.TerminalSafe(*id)
+	}
 }
 
 // treeRow is one line of the fields table: a field, and whether it sits
@@ -370,8 +424,8 @@ func runFieldsUpdate(c *client.Client, args []string, stdout, stderr io.Writer, 
 	case f.formID == "" || f.fieldID == "":
 		return emit(envelope.Failure("missing_arguments", "haij forms fields update requires <field_id> and --form-id <form_id>", nil), stdout, stderr, jsonMode, 2)
 	case f.in.Config == nil && f.in.FieldType == nil && f.in.Required == nil && f.in.Position == nil && !fieldTextsSet(f.in) &&
-		f.in.ParentFieldID == nil && !f.in.TopLevel && f.in.ColumnIndex == nil:
-		return emit(envelope.Failure("nothing_to_update", "haij forms fields update needs at least one of --type, --label, --placeholder, --hint (or another text), --required, --position, --parent-id, --top-level, --column-index or --config", nil), stdout, stderr, jsonMode, 2)
+		f.in.ParentFieldID == nil && !f.in.TopLevel && f.in.ColumnIndex == nil && f.in.FormPageID == nil && !f.in.NoPage:
+		return emit(envelope.Failure("nothing_to_update", "haij forms fields update needs at least one of --type, --label, --placeholder, --hint (or another text), --required, --position, --parent-id, --top-level, --column-index, --page-id, --no-page or --config", nil), stdout, stderr, jsonMode, 2)
 	}
 	field, err := c.UpdateFormField(context.Background(), f.formID, f.fieldID, f.in)
 	if err != nil {
@@ -401,17 +455,35 @@ func runFieldsRemove(c *client.Client, args []string, stdout, stderr io.Writer, 
 	return 0
 }
 
-func emitField(field *client.FormField, formID, summary string, replay *cmdutil.Replay, stdout, stderr io.Writer, jsonMode bool) int {
+// emitField prints a saved field. haij's warnings (e.g.
+// field_not_on_a_page) go into data.warnings and the summary with
+// --json, and onto stderr for a person.
+func emitField(saved *client.SavedField, formID, summary string, replay *cmdutil.Replay, stdout, stderr io.Writer, jsonMode bool) int {
+	field := &saved.FormField
 	if jsonMode {
-		env := envelope.Success(field, summary, []envelope.Breadcrumb{
+		for _, w := range saved.Warnings {
+			summary += "; warning: " + w.Message
+		}
+		crumbs := []envelope.Breadcrumb{
 			{Action: "list fields", Cmd: fmt.Sprintf("haij forms fields list --form-id %s", formID)},
-		})
+		}
+		for _, w := range saved.Warnings {
+			if w.Code == "field_not_on_a_page" {
+				crumbs = append(crumbs, envelope.Breadcrumb{Action: "put it on a section",
+					Cmd: fmt.Sprintf("haij forms fields update %s --form-id %s --page-id <page_id>", field.ID, formID)})
+				break
+			}
+		}
+		env := envelope.Success(saved, summary, crumbs)
 		replay.Mark(&env)
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
 	}
 	replay.Note(stderr)
+	for _, w := range saved.Warnings {
+		fmt.Fprintf(stderr, "warning: %s (%s)\n", cmdutil.TerminalSafe(w.Message), cmdutil.TerminalSafe(w.Code))
+	}
 	fmt.Fprintln(stdout, summary)
 	cfg, _ := json.Marshal(field.Config)
 	opt := func(p *string) string {
@@ -427,6 +499,9 @@ func emitField(field *client.FormField, formID, summary string, replay *cmdutil.
 	}
 	if field.ColumnIndex != nil && field.ParentFieldID != nil {
 		fmt.Fprintf(stdout, "column:      %d\n", *field.ColumnIndex)
+	}
+	if field.FormPageID != nil {
+		fmt.Fprintf(stdout, "section:     %s\n", cmdutil.TerminalSafe(*field.FormPageID))
 	}
 	if len(field.Translations) > 0 {
 		fmt.Fprintln(stdout, "texts:")
@@ -460,6 +535,14 @@ Subcommands:
            --config REPLACES the whole config: send every key you want kept.
            --parent-id moves it into a columns or repeater field,
            --top-level out of one; without --position it goes last there.
+
+Sections: on add and update, --page-id puts a top-level field on one of the
+form's sections (haij forms pages list); update --no-page takes it off. A
+field in a columns or repeater field is on its container's section. On a
+form in the Sections layout (display mode hybrid) that has sections, a field
+on none is saved but visitors never see it: haij answers a warning
+(field_not_on_a_page), printed on stderr and in data.warnings. list shows a
+SECTION column (the section's position) once a field is on one.
 
 Texts per language: on add and update, --label, --placeholder, --hint,
 --prompt (a dropdown's first line), --alt-text (an image's), --privacy-policy-label

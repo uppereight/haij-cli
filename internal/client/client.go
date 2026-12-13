@@ -133,20 +133,86 @@ type Form struct {
 	WriteLocale string `json:"write_locale,omitempty"`
 	// Sections come with GetForm only, in position order: the pages a
 	// form in the "Sections" layout shows one at a time (haij#2661).
-	// Read-only for now (#80).
+	// ListFormPages answers the same list; the pages calls change them
+	// (#80).
 	Sections []FormSection `json:"sections,omitempty"`
 	// Fields come with GetForm only, in position order.
 	Fields []FormField `json:"fields,omitempty"`
 }
 
-// FormSection is one section (page) of a form. Title is read in the
-// form's write locale; Translations holds every language's own title,
-// nothing filled in.
+// FormSection is one section (page) of a form: a form whose
+// display_mode is hybrid shows its pages one at a time. Position counts
+// from 0. Title is read in the form's write locale, nil when that
+// language's page shows none; Translations holds every language's own
+// title, nothing filled in. NextButtonLabel and BackButtonLabel are the
+// page's own button texts, one for every language, nil for the form's
+// (haij#1370). A server older than it sends neither those nor
+// ShowHeading.
 type FormSection struct {
-	ID           string                       `json:"id"`
-	Position     int                          `json:"position"`
-	Title        string                       `json:"title"`
-	Translations map[string]map[string]string `json:"translations,omitempty"`
+	ID              string                       `json:"id"`
+	Position        int                          `json:"position"`
+	Title           *string                      `json:"title"`
+	Translations    map[string]map[string]string `json:"translations,omitempty"`
+	ShowHeading     *bool                        `json:"show_heading,omitempty"`
+	NextButtonLabel *string                      `json:"next_button_label"`
+	BackButtonLabel *string                      `json:"back_button_label"`
+}
+
+// FormPageInput is the body of a page create or update, sent under
+// "page"; only the keys set are sent, and at least one must be. Title is
+// written in Locale (default: the language the form's title is read
+// in); "" removes that language's heading, and "" for a button label
+// uses the form's. Position is an index among the form's pages from 0;
+// on create, 0 or less appends the page.
+type FormPageInput struct {
+	Title           *string `json:"title,omitempty"`
+	Locale          string  `json:"locale,omitempty"`
+	Position        *int    `json:"position,omitempty"`
+	ShowHeading     *bool   `json:"show_heading,omitempty"`
+	NextButtonLabel *string `json:"next_button_label,omitempty"`
+	BackButtonLabel *string `json:"back_button_label,omitempty"`
+}
+
+// ListFormPages returns a form's pages in position order (not paginated).
+func (c *Client) ListFormPages(ctx context.Context, formID string) ([]FormSection, error) {
+	var wrap struct {
+		Data []FormSection `json:"data"`
+	}
+	if err := c.do(ctx, "GET", "/api/v1/forms/"+url.PathEscape(formID)+"/pages", nil, nil, "", &wrap); err != nil {
+		return nil, err
+	}
+	return wrap.Data, nil
+}
+
+// CreateFormPage adds a page to a form. The first page of a hybrid form
+// takes in the fields that have no page; a later one starts empty.
+// Creating a page never changes display_mode.
+func (c *Client) CreateFormPage(ctx context.Context, formID string, in FormPageInput, idempotencyKey string) (*FormSection, error) {
+	expectFresh(ctx, http.StatusCreated)
+	var wrap struct {
+		Data FormSection `json:"data"`
+	}
+	if err := c.do(ctx, "POST", "/api/v1/forms/"+url.PathEscape(formID)+"/pages", nil, map[string]any{"page": in}, idempotencyKey, &wrap); err != nil {
+		return nil, err
+	}
+	return &wrap.Data, nil
+}
+
+// UpdateFormPage changes the keys set on a page.
+func (c *Client) UpdateFormPage(ctx context.Context, formID, pageID string, in FormPageInput) (*FormSection, error) {
+	var wrap struct {
+		Data FormSection `json:"data"`
+	}
+	if err := c.do(ctx, "PATCH", "/api/v1/forms/"+url.PathEscape(formID)+"/pages/"+url.PathEscape(pageID), nil, map[string]any{"page": in}, "", &wrap); err != nil {
+		return nil, err
+	}
+	return &wrap.Data, nil
+}
+
+// DeleteFormPage removes a page that has no fields, with the show/hide
+// rules that skip to it; a page with fields is 422 invalid_state.
+func (c *Client) DeleteFormPage(ctx context.Context, formID, pageID string) error {
+	return c.do(ctx, "DELETE", "/api/v1/forms/"+url.PathEscape(formID)+"/pages/"+url.PathEscape(pageID), nil, nil, "", nil)
 }
 
 // SectionTextKeys are the section texts haij keeps per language.
@@ -401,10 +467,13 @@ type FormField struct {
 	// null at the top level; ColumnIndex its column there (always 0 in a
 	// repeater), null at the top level (haij#2641). Position counts among
 	// its siblings. A repeater's fields answer inside its rows.
-	ParentFieldID *string        `json:"parent_field_id"`
-	ColumnIndex   *int           `json:"column_index"`
-	Config        map[string]any `json:"config"`
-	CreatedAt     string         `json:"created_at,omitempty"`
+	ParentFieldID *string `json:"parent_field_id"`
+	ColumnIndex   *int    `json:"column_index"`
+	// FormPageID is the page (section) the field is on, nil for none; a
+	// field in a container answers its container's page (haij#1370).
+	FormPageID *string        `json:"form_page_id"`
+	Config     map[string]any `json:"config"`
+	CreatedAt  string         `json:"created_at,omitempty"`
 }
 
 // FormFieldInput is the create/update body, sent under "field". On
@@ -434,26 +503,53 @@ type FormFieldInput struct {
 	ParentFieldID *string `json:"-"`
 	TopLevel      bool    `json:"-"`
 	ColumnIndex   *int    `json:"column_index,omitempty"`
+	// FormPageID puts the field on a page of the form; NoPage (update
+	// only) sends form_page_id null, which takes it off its page
+	// (haij#1370).
+	FormPageID *string `json:"-"`
+	NoPage     bool    `json:"-"`
 }
 
-// MarshalJSON writes parent_field_id as the id, as null with TopLevel,
-// or not at all: a pointer alone cannot tell "move to the top level"
-// from "leave it where it is".
+// MarshalJSON writes parent_field_id and form_page_id as the id, as null
+// (TopLevel, NoPage) or not at all: a pointer alone cannot tell "clear
+// it" from "leave it as it is".
 func (in FormFieldInput) MarshalJSON() ([]byte, error) {
 	type plain FormFieldInput
 	b, err := json.Marshal(plain(in))
-	if err != nil || (in.ParentFieldID == nil && !in.TopLevel) {
+	if err != nil || (in.ParentFieldID == nil && !in.TopLevel && in.FormPageID == nil && !in.NoPage) {
 		return b, err
 	}
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, err
 	}
-	m["parent_field_id"] = json.RawMessage("null")
-	if in.ParentFieldID != nil {
-		m["parent_field_id"], _ = json.Marshal(*in.ParentFieldID)
+	nullable := func(key string, id *string, clear bool) {
+		switch {
+		case id != nil:
+			m[key], _ = json.Marshal(*id)
+		case clear:
+			m[key] = json.RawMessage("null")
+		}
 	}
+	nullable("parent_field_id", in.ParentFieldID, in.TopLevel)
+	nullable("form_page_id", in.FormPageID, in.NoPage)
 	return json.Marshal(m)
+}
+
+// FieldWarning is something haij says about a field it saved, e.g.
+// field_not_on_a_page: the form is hybrid, has pages, and the field is
+// on none, so visitors never see it (haij#1370).
+type FieldWarning struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// SavedField is a field create or update answer: the field, and haij's
+// warnings about it ([] when there are none; empty from a server older
+// than haij#1370).
+type SavedField struct {
+	FormField
+	Warnings []FieldWarning `json:"warnings"`
 }
 
 // ListFormFields returns every field of a form, by position (not paginated).
@@ -468,28 +564,37 @@ func (c *Client) ListFormFields(ctx context.Context, formID string) ([]FormField
 }
 
 // CreateFormField adds a field to a form; without a position it goes last.
-func (c *Client) CreateFormField(ctx context.Context, formID string, in FormFieldInput, idempotencyKey string) (*FormField, error) {
+func (c *Client) CreateFormField(ctx context.Context, formID string, in FormFieldInput, idempotencyKey string) (*SavedField, error) {
 	expectFresh(ctx, http.StatusCreated)
 	body := map[string]any{"field": in}
 	var wrap struct {
-		Data FormField `json:"data"`
+		Data     FormField      `json:"data"`
+		Warnings []FieldWarning `json:"warnings"`
 	}
 	if err := c.do(ctx, "POST", "/api/v1/forms/"+url.PathEscape(formID)+"/fields", nil, body, idempotencyKey, &wrap); err != nil {
 		return nil, err
 	}
-	return &wrap.Data, nil
+	return savedField(wrap.Data, wrap.Warnings), nil
 }
 
 // UpdateFormField patches a field.
-func (c *Client) UpdateFormField(ctx context.Context, formID, fieldID string, in FormFieldInput) (*FormField, error) {
+func (c *Client) UpdateFormField(ctx context.Context, formID, fieldID string, in FormFieldInput) (*SavedField, error) {
 	body := map[string]any{"field": in}
 	var wrap struct {
-		Data FormField `json:"data"`
+		Data     FormField      `json:"data"`
+		Warnings []FieldWarning `json:"warnings"`
 	}
 	if err := c.do(ctx, "PATCH", "/api/v1/forms/"+url.PathEscape(formID)+"/fields/"+url.PathEscape(fieldID), nil, body, "", &wrap); err != nil {
 		return nil, err
 	}
-	return &wrap.Data, nil
+	return savedField(wrap.Data, wrap.Warnings), nil
+}
+
+func savedField(f FormField, w []FieldWarning) *SavedField {
+	if w == nil {
+		w = []FieldWarning{}
+	}
+	return &SavedField{FormField: f, Warnings: w}
 }
 
 // DeleteFormField removes a field for good, with its child fields and

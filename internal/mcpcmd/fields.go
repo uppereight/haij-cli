@@ -80,9 +80,9 @@ func handleUpdateField(ctx context.Context, c *client.Client, args map[string]an
 	if in.FieldType == nil && in.Label == nil && in.Required == nil && in.Position == nil &&
 		in.Placeholder == nil && in.Hint == nil && in.Prompt == nil && in.AltText == nil &&
 		in.PrivacyPolicyLabel == nil && in.BodyHTML == nil && in.AddRowLabel == nil && in.Config == nil &&
-		in.ParentFieldID == nil && !in.TopLevel && in.ColumnIndex == nil {
+		in.ParentFieldID == nil && !in.TopLevel && in.ColumnIndex == nil && in.FormPageID == nil && !in.NoPage {
 		return nil, &codedError{code: "validation_failed", status: 422,
-			message: "nothing to update: give type, a text (label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html, add_row_label), required, position, parent_field_id, column_index or config"}
+			message: "nothing to update: give type, a text (label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html, add_row_label), required, position, parent_field_id, column_index, form_page_id or config"}
 	}
 	field, err := c.UpdateFormField(ctx, formID, fieldID, in)
 	if err != nil {
@@ -139,6 +139,21 @@ func fieldInput(args map[string]any) (client.FormFieldInput, error) {
 			in.ParentFieldID = &p
 		default:
 			return in, &codedError{code: "validation_failed", status: 422, message: "parent_field_id must be a string or null"}
+		}
+	}
+	// form_page_id: an id puts the field on a section, null takes it off
+	// (haij#1370). Blank is refused rather than read as either.
+	if v, ok := args["form_page_id"]; ok {
+		switch p := v.(type) {
+		case nil:
+			in.NoPage = true
+		case string:
+			if strings.TrimSpace(p) == "" {
+				return in, &codedError{code: "validation_failed", status: 422, message: "form_page_id must be the id of one of the form's sections (haij_list_pages), or null for none"}
+			}
+			in.FormPageID = &p
+		default:
+			return in, &codedError{code: "validation_failed", status: 422, message: "form_page_id must be a string or null"}
 		}
 	}
 	if v, ok := args["column_index"].(float64); ok {

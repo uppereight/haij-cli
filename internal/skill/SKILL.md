@@ -202,9 +202,8 @@ in: `{"en": {"title": …, "description": …, "submit_button_label": …}, "sv"
 `data.fields[]` with each field's). `title` and `description` are read in
 English when the form has English, else in its own language, which
 `write_locale` names. Check a translation here, not on the form's page.
-`forms get` also lists the form's sections (`data.sections[]`: `id`,
-`position`, `title`, `translations`), the pages a form in the Sections layout
-shows one at a time; the CLI cannot create or change them yet.
+`forms get` also lists the form's sections (`data.sections[]`), the pages a
+form in the Sections layout shows one at a time: `forms pages` below.
 
 ```bash
 haij forms update <form_id> --locale sv --title "Kontakta oss" \
@@ -306,6 +305,55 @@ ids: `entries create --data '{"<repeater_id>":[{"<name_id>":"Ada","<email_id>":"
 a refusal names the row (`row 2: Email …`). MCP: `haij_add_field` and
 `haij_update_field` take `parent_field_id` (null on update: the top level),
 `column_index` and `add_row_label`.
+
+#### `forms pages` — build a form in sections
+
+A form whose display mode is `hybrid` (the Sections layout) shows its sections
+one at a time, each with its own fields, title, and Back and Next buttons, and
+a "section x of n" line. A long form reads better that way.
+
+```bash
+# 1. The Sections layout
+haij forms update <form_id> --display-mode hybrid
+# 2. One section per step; without --position each goes last
+haij forms pages add --form-id <form_id> --title "About you" --json
+haij forms pages add --form-id <form_id> --title "Your company" --next-button-label "Almost done" --json
+# 3. Fields on a section: new ones with --page-id, existing ones moved
+haij forms fields add --form-id <form_id> --type email --label "Work email" --page-id <page_id> --json
+haij forms fields update <field_id> --form-id <form_id> --page-id <page_id>
+# Check: the sections, and a SECTION column in the field list
+haij forms pages list --form-id <form_id>
+haij forms fields list --form-id <form_id>
+# Translate a section's title; move a section to the front; remove an empty one
+haij forms pages update <page_id> --form-id <form_id> --locale sv --title "Om dig"
+haij forms pages update <page_id> --form-id <form_id> --position 0
+haij forms pages remove <page_id> --form-id <form_id>
+```
+
+A section (`data`) is `{id, position, title, translations, show_heading,
+next_button_label, back_button_label}`; `position` counts from 0, `title` is
+null when the section shows none, and a null button label uses the form's.
+`pages add` needs at least one of `--title`, `--position`, `--show-heading
+true|false`, `--next-button-label`, `--back-button-label`; a position of 0 or
+less appends, so put one first with `update --position 0`. `--title` is
+written in `--locale` (default: the language the form's title is read in), and
+the button labels are one text for every language. Adding a section never
+changes the display mode.
+
+**The trap: a field on no section is never shown.** The first section added
+to a `hybrid` form takes in every field that is on none; a later one starts
+empty. On a `hybrid` form that has sections, a field added without
+`--page-id` (or taken off with `fields update --no-page`) is saved but
+visitors never see it: haij answers a `field_not_on_a_page` warning, printed
+on stderr and in `data.warnings` (and the summary) with `--json`. Each field
+carries `form_page_id`; a field in a columns or repeater field is on its
+container's section, and takes no `--page-id` of its own (422).
+
+`pages remove` refuses a section that still has fields (`invalid_state`, exit
+1): move them first. MCP: `haij_list_pages`, `haij_add_page`,
+`haij_update_page`, `haij_remove_page`, and `form_page_id` on
+`haij_add_field` / `haij_update_field` (null on update: off its section);
+their answers carry `warnings`.
 
 ### `entries` — query and submit entries
 

@@ -780,7 +780,7 @@ func TestServeReadOnlyFlag(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil {
 		t.Fatalf("decode tools/list: %v", err)
 	}
-	if len(listResp.Result.Tools) != 15 {
-		t.Errorf("expected 15 read tools, got %d", len(listResp.Result.Tools))
+	if len(listResp.Result.Tools) != 16 {
+		t.Errorf("expected 16 read tools, got %d", len(listResp.Result.Tools))
 	}
 }

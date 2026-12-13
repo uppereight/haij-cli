@@ -467,7 +467,7 @@ Top-level commands:
   auth         Sign in, inspect, and revoke profiles
   link         Bind the cwd to a profile (.haij/project.json)
   env          Pull sanitized tenant config and setup state
-  forms        Manage forms (list/get/create/update/publish/unpublish/archive/restore/delete/fields)
+  forms        Manage forms (list/get/create/update/publish/unpublish/archive/restore/delete/fields/pages)
   entries      List, fetch, and submit entries
   workflows    Manage and run workflows
   webhooks     Manage outbound webhooks (list/get/create/update/destroy/test/deliveries/retry)

@@ -63,6 +63,10 @@ var TOOL_NAMES = []string{
 	"haij_add_field",
 	"haij_update_field",
 	"haij_remove_field",
+	"haij_list_pages",
+	"haij_add_page",
+	"haij_update_page",
+	"haij_remove_page",
 	"haij_list_entries",
 	"haij_get_entry",
 	"haij_create_entry",
@@ -114,7 +118,7 @@ var tools = []Tool{
 		Name:        "haij_get_form",
 		Title:       "Get form",
 		Annotations: Annotations{Title: "Get form", ReadOnlyHint: true, IdempotentHint: true},
-		Description: "Returns a form and its fields by id. embed_token is the value for <haij-form token> (drafts have one too); widget_url is the published form's public link (null otherwise). locales lists the form's languages and translations every language's own texts, the form's ({locale: {title, description, submit_button_label, …}}) and each field's ({locale: {label, placeholder, hint, …}}), nothing filled in: check a translation here rather than on the form's page. title, description and each field's label, placeholder and hint are read in English when the form has English, else in its own language: write_locale, where a text write without a locale lands. sections lists the form's sections (pages) in order, each {id, position, title, translations}; they are read-only here. Tenant-scoped — RLS hides forms from other companies.",
+		Description: "Returns a form and its fields by id. embed_token is the value for <haij-form token> (drafts have one too); widget_url is the published form's public link (null otherwise). locales lists the form's languages and translations every language's own texts, the form's ({locale: {title, description, submit_button_label, …}}) and each field's ({locale: {label, placeholder, hint, …}}), nothing filled in: check a translation here rather than on the form's page. title, description and each field's label, placeholder and hint are read in English when the form has English, else in its own language: write_locale, where a text write without a locale lands. sections lists the form's sections (pages) in order, as haij_list_pages does; change them with haij_add_page, haij_update_page and haij_remove_page. Tenant-scoped — RLS hides forms from other companies.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["form_id"],
@@ -185,7 +189,7 @@ var tools = []Tool{
 		Name:        "haij_list_fields",
 		Title:       "List form fields",
 		Annotations: Annotations{Title: "List form fields", ReadOnlyHint: true, IdempotentHint: true},
-		Description: "Lists a form's fields by position: id, type, label, placeholder, hint, required, position, parent_field_id, column_index, config and translations, every language's own texts ({locale: {label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html, add_row_label}}, nothing filled in). parent_field_id names the columns or repeater field a field sits in (null at the top level) and position counts among its siblings there; column_index is its column in a columns field (always 0 in a repeater, null at the top level). A choice's labels per language are in config.option_labels.",
+		Description: "Lists a form's fields by position: id, type, label, placeholder, hint, required, position, parent_field_id, column_index, config and translations, every language's own texts ({locale: {label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html, add_row_label}}, nothing filled in). form_page_id is the section it is on (null for none; a field in a container answers its container's). parent_field_id names the columns or repeater field a field sits in (null at the top level) and position counts among its siblings there; column_index is its column in a columns field (always 0 in a repeater, null at the top level). A choice's labels per language are in config.option_labels.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["form_id"],
@@ -199,7 +203,7 @@ var tools = []Tool{
 		Name:        "haij_add_field",
 		Title:       "Add form field",
 		Annotations: Annotations{Title: "Add form field", OpenWorldHint: true},
-		Description: "Adds a field to a form; without position it goes last. heading, paragraph, image, divider, spacer, columns and button are layout and collect no data. Choice fields (multiple_choice, dropdown, checkbox, radio) take config.options, a list of strings. A calculated field computes its value from config.formula over other answers: {{token}} names another field by its English label as a slug (\"Unit price\" is {{unit_price}}), with + - * / ( ), comparisons, AND, OR and SUM, MIN, MAX, ABS, ROUND(x, n), IF(cond, a, b); optional config.decimals (0-6, default 2), prefix, suffix, and visible (\"0\" hides it). A formula that does not parse or names no single numeric field is refused on config. A repeater lets the respondent repeat the fields inside it, a row at a time: add it, then add its fields with parent_field_id set to its id (short_text, long_text, number, email, phone, date, dropdown, radio or checkbox); config.min_rows (0-50, default 1), max_rows (1-50, default 10), fields_per_line (1-3, default 2); add_row_label is its Add button text. Its answer is a list of rows, each keyed by its fields' ids. A repeater is never required, and no show/hide rule reads it or a field inside it. parent_field_id also puts a field in a columns field, in column column_index (from 0). Not deduplicated: pass idempotency_key to make a retry safe. Fields can be added to published forms too.",
+		Description: "Adds a field to a form; without position it goes last. heading, paragraph, image, divider, spacer, columns and button are layout and collect no data. Choice fields (multiple_choice, dropdown, checkbox, radio) take config.options, a list of strings. A calculated field computes its value from config.formula over other answers: {{token}} names another field by its English label as a slug (\"Unit price\" is {{unit_price}}), with + - * / ( ), comparisons, AND, OR and SUM, MIN, MAX, ABS, ROUND(x, n), IF(cond, a, b); optional config.decimals (0-6, default 2), prefix, suffix, and visible (\"0\" hides it). A formula that does not parse or names no single numeric field is refused on config. A repeater lets the respondent repeat the fields inside it, a row at a time: add it, then add its fields with parent_field_id set to its id (short_text, long_text, number, email, phone, date, dropdown, radio or checkbox); config.min_rows (0-50, default 1), max_rows (1-50, default 10), fields_per_line (1-3, default 2); add_row_label is its Add button text. Its answer is a list of rows, each keyed by its fields' ids. A repeater is never required, and no show/hide rule reads it or a field inside it. parent_field_id also puts a field in a columns field, in column column_index (from 0). form_page_id puts a top-level field on one of the form's sections (haij_list_pages); a field in a container is on its container's section. The answer carries warnings: field_not_on_a_page when the form is hybrid, has sections and the field is on none, so visitors never see it. Not deduplicated: pass idempotency_key to make a retry safe. Fields can be added to published forms too.",
 		InputSchema: withFieldTypes(`{
 			"type": "object",
 			"required": ["form_id", "type"],
@@ -219,6 +223,7 @@ var tools = []Tool{
 				"add_row_label":        {"type": "string", "description": "A repeater's Add button text."},
 				"parent_field_id":      {"type": "string", "minLength": 1, "description": "The columns or repeater field to put this field in (haij_list_fields gives ids). Omitted: the top level."},
 				"column_index":         {"type": "integer", "minimum": 0, "description": "A columns field's column, from 0; omitted, the first. Always 0 inside a repeater."},
+				"form_page_id":         {"type": "string", "minLength": 1, "description": "The section (haij_list_pages) to put this top-level field on. On a hybrid form that has sections, a field on none is saved but never shown, and warnings says so (field_not_on_a_page)."},
 				"config":          {"type": "object", "description": "Per-type settings, e.g. {\"options\": [\"S\", \"M\"]}, {\"min\": 0, \"max\": 10}, {\"max_stars\": 5}, {\"consent_kind\": \"email_marketing\"}."},
 				"idempotency_key": {"type": "string", "maxLength": 255, "description": "Optional; a repeat with the same key returns the first field."}
 			},
@@ -229,7 +234,7 @@ var tools = []Tool{
 		Name:        "haij_update_field",
 		Title:       "Update form field",
 		Annotations: Annotations{Title: "Update form field", IdempotentHint: true, OpenWorldHint: true},
-		Description: "Changes a form field; only the arguments given change. parent_field_id moves it into a columns or repeater field, null out to the top level; without position it goes last there. A field with show/hide rules cannot move into a repeater, and a field a show/hide rule reads cannot become one. Its texts (label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html, add_row_label) are written in locale, one of the form's languages, and the other languages keep theirs; \"\" removes that language's own text. config is MERGED into the field's current config: the keys you send replace those keys, a key set to null is removed, every other key is kept. A choice's labels per language are config.option_labels.",
+		Description: "Changes a form field; only the arguments given change. form_page_id moves it to another section, null off its section; the answer's warnings says when visitors will not see it (field_not_on_a_page). parent_field_id moves it into a columns or repeater field, null out to the top level; without position it goes last there. A field with show/hide rules cannot move into a repeater, and a field a show/hide rule reads cannot become one. Its texts (label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html, add_row_label) are written in locale, one of the form's languages, and the other languages keep theirs; \"\" removes that language's own text. config is MERGED into the field's current config: the keys you send replace those keys, a key set to null is removed, every other key is kept. A choice's labels per language are config.option_labels.",
 		InputSchema: withFieldTypes(`{
 			"type": "object",
 			"required": ["form_id", "field_id"],
@@ -250,6 +255,7 @@ var tools = []Tool{
 				"add_row_label":        {"type": "string", "description": "A repeater's Add button text."},
 				"parent_field_id":      {"type": ["string", "null"], "minLength": 1, "description": "The columns or repeater field to move this field into; null moves it to the top level."},
 				"column_index":         {"type": "integer", "minimum": 0, "description": "A columns field's column, from 0."},
+				"form_page_id":         {"type": ["string", "null"], "minLength": 1, "description": "The section to move this top-level field to; null takes it off its section."},
 				"config":      {"type": "object", "description": "Keys to set; null removes a key."}
 			},
 			"additionalProperties": false
@@ -266,6 +272,77 @@ var tools = []Tool{
 			"properties": {
 				"form_id":  {"type": "string", "description": "Form uuid (v7)."},
 				"field_id": {"type": "string", "description": "Field uuid (v7)."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_list_pages",
+		Title:       "List form sections",
+		Annotations: Annotations{Title: "List form sections", ReadOnlyHint: true, IdempotentHint: true},
+		Description: "Lists a form's sections (pages) in order: id, position (from 0), title (in the language the form's title is read in; null when it shows none), translations (every language's own title), show_heading, and its own next_button_label and back_button_label (null: the form's). A form whose display_mode is hybrid (the Sections layout) shows them one at a time, each with its own fields; haij_get_form's sections is the same list.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["form_id"],
+			"properties": {
+				"form_id": {"type": "string", "description": "Form uuid (v7)."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_add_page",
+		Title:       "Add form section",
+		Annotations: Annotations{Title: "Add form section", OpenWorldHint: true},
+		Description: "Adds a section (page) to a form; give at least one of title, position, show_heading, next_button_label, back_button_label. Without position it goes last, and so does a position of 0 or less: put one first with haij_update_page. The first section added to a hybrid form takes in every field on no section; a later one starts empty. It never changes display_mode: set hybrid with haij_update_form to show sections one at a time. Then put fields on it with haij_add_field or haij_update_field form_page_id. Not deduplicated: pass idempotency_key to make a retry safe.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["form_id"],
+			"properties": {
+				"form_id":           {"type": "string", "description": "Form uuid (v7)."},
+				"title":             {"type": "string", "description": "The section's heading, written in locale; \"\" for none."},
+				"locale":            {"type": "string", "minLength": 1, "description": "The language title is written in: one of the form's locales (haij_get_form). Omitted: the language the form's title is read in."},
+				"position":          {"type": "integer", "description": "The index among the form's sections, from 0; omitted, 0 or less appends."},
+				"show_heading":      {"type": "boolean", "description": "Whether the section shows its numbered heading; default true."},
+				"next_button_label": {"type": "string", "description": "The section's own Next button text, one for every language; \"\" uses the form's."},
+				"back_button_label": {"type": "string", "description": "The section's own Back button text, one for every language; \"\" uses the form's."},
+				"idempotency_key":   {"type": "string", "maxLength": 255, "description": "Optional; a repeat with the same key returns the first section."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_update_page",
+		Title:       "Update form section",
+		Annotations: Annotations{Title: "Update form section", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Changes a form section; only the arguments given change. title is written in locale and the other languages keep theirs (\"\" removes that language's title); position moves it to that index from 0; \"\" for a button label uses the form's.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["form_id", "page_id"],
+			"properties": {
+				"form_id":           {"type": "string", "description": "Form uuid (v7)."},
+				"page_id":           {"type": "string", "description": "Section uuid (haij_list_pages)."},
+				"title":             {"type": "string"},
+				"locale":            {"type": "string", "minLength": 1, "description": "The language title is written in: one of the form's locales. Omitted: the language the form's title is read in."},
+				"position":          {"type": "integer", "minimum": 0},
+				"show_heading":      {"type": "boolean"},
+				"next_button_label": {"type": "string"},
+				"back_button_label": {"type": "string"}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_remove_page",
+		Title:       "Remove form section",
+		Annotations: Annotations{Title: "Remove form section", DestructiveHint: true, OpenWorldHint: true},
+		Description: "Deletes a form section that has no fields, with the show/hide rules that skip to it. A section with fields answers invalid_state and nothing changes: move each field to another section (haij_update_field form_page_id) or remove it first. Not idempotent: a second call answers not_found.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["form_id", "page_id"],
+			"properties": {
+				"form_id": {"type": "string", "description": "Form uuid (v7)."},
+				"page_id": {"type": "string", "description": "Section uuid (haij_list_pages)."}
 			},
 			"additionalProperties": false
 		}`),

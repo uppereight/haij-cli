@@ -111,6 +111,29 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 		run = func(c *client.Client, _ string) int { return runDelete(c, args[1:], stdout, stderr, jsonMode) }
 	case "update":
 		run = func(c *client.Client, _ string) int { return runUpdate(c, args[1:], stdout, stderr, jsonMode) }
+	case "pages":
+		if len(args) < 2 || cmdutil.IsHelpFlag(args[1]) {
+			fmt.Fprint(stdout, pagesHelpText)
+			return 0
+		}
+		sub, rest := args[1], args[2:]
+		switch sub {
+		case "list":
+			run = func(c *client.Client, _ string) int { return runPagesList(c, rest, stdout, stderr, jsonMode) }
+		case "add":
+			run = func(c *client.Client, _ string) int { return runPagesAdd(c, rest, stdout, stderr, jsonMode) }
+		case "update":
+			run = func(c *client.Client, _ string) int { return runPagesUpdate(c, rest, stdout, stderr, jsonMode) }
+		case "remove":
+			run = func(c *client.Client, _ string) int { return runPagesRemove(c, rest, stdout, stderr, jsonMode) }
+		default:
+			fmt.Fprintf(stderr, "haij forms pages: unknown subcommand %q\n", sub)
+			return 2
+		}
+		if cmdutil.WantsHelp(rest) {
+			fmt.Fprint(stdout, pagesHelpText)
+			return 0
+		}
 	case "fields":
 		if len(args) < 2 || cmdutil.IsHelpFlag(args[1]) {
 			fmt.Fprint(stdout, fieldsHelpText)
@@ -1085,8 +1108,7 @@ func renderFormDetail(out io.Writer, form *client.Form) {
 	if len(form.Sections) > 0 {
 		fmt.Fprintln(out, "sections:")
 		for _, s := range form.Sections {
-			fmt.Fprintf(out, "  %d. %s (id %s)\n", s.Position, cmdutil.TerminalSafe(s.Title), cmdutil.TerminalSafe(s.ID))
-			renderTranslations(out, "     ", s.Translations, client.SectionTextKeys)
+			renderSection(out, s)
 		}
 	}
 	if form.PublishedAt != "" {
@@ -1140,6 +1162,7 @@ Subcommands:
             language's text. get shows every language's texts and the
             form's sections
   fields    List, add, update and remove a form's fields (haij forms fields --help)
+  pages     List, add, update and remove a form's sections (haij forms pages --help)
 
 Common flags:
   --profile <name>      Override the active profile

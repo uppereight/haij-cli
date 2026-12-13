@@ -32,7 +32,7 @@ func TestFormsGetShowsWriteLocaleAndSections(t *testing.T) {
 	}
 	for _, want := range []string{
 		"write_locale: en\n",
-		"sections:\n  1. About you (id p1)\n     en  title: About you\n     sv  title: Om dig\n  2. Your company (id p2)\n     en  title: Your company\n",
+		"sections:\n  1  About you  (id p1)\n     en  title: About you\n     sv  title: Om dig\n  2  Your company  (id p2)\n     en  title: Your company\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("get output lacks %q:\n%s", want, out)
@@ -40,7 +40,7 @@ func TestFormsGetShowsWriteLocaleAndSections(t *testing.T) {
 	}
 
 	_, out, _ = runForms(t, srv, "get", "form1", "--json")
-	for _, want := range []string{`"write_locale":"en"`, `"sections":[{"id":"p1","position":1,"title":"About you","translations":{"en":{"title":"About you"},"sv":{"title":"Om dig"}}}`} {
+	for _, want := range []string{`"write_locale":"en"`, `"sections":[{"id":"p1","position":1,"title":"About you","translations":{"en":{"title":"About you"},"sv":{"title":"Om dig"}}`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("get --json lacks %s:\n%s", want, out)
 		}

@@ -186,6 +186,14 @@ func newToolCallHandler(c *client.Client) mcpserve.ToolCallHandler {
 			return handleUpdateField(ctx, c, args)
 		case "haij_remove_field":
 			return handleRemoveField(ctx, c, args)
+		case "haij_list_pages":
+			return handleListPages(ctx, c, args)
+		case "haij_add_page":
+			return handleAddPage(ctx, c, args)
+		case "haij_update_page":
+			return handleUpdatePage(ctx, c, args)
+		case "haij_remove_page":
+			return handleRemovePage(ctx, c, args)
 		case "haij_list_entries":
 			return handleListEntries(ctx, c, args)
 		case "haij_get_entry":

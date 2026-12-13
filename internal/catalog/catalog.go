@@ -902,6 +902,20 @@ var catalog = []Command{
 		Args:       []Arg{{Name: "id", Required: true}},
 	},
 	{
+		Name: "haij forms delete",
+		Flags: []Flag{
+			{Name: "--id", Type: "string"},
+			{Name: "--yes", Type: "bool", Required: true},
+			{Name: "--idempotency-key", Type: "string"},
+			profileFlag,
+			jsonFlag,
+		},
+		Summary:    "Delete a form for good (POST /forms/:id/deletion): its fields, sections, conditions, entries and their files, exports and statistics go too; workflows and email templates that used it are kept. Cannot be undone; needs --yes, and without it nothing is sent (archive keeps a form recoverable). A form an installed app owns is invalid_state; an unknown or already deleted one not_found. No derived Idempotency-Key.",
+		Effect:     EffectDelete,
+		Idempotent: false,
+		Args:       []Arg{{Name: "id", Required: true}},
+	},
+	{
 		Name:       "haij forms unpublish",
 		Flags:      []Flag{{Name: "--id", Type: "string"}, profileFlag, jsonFlag},
 		Summary:    "Move a published form back to draft (inverse of `haij forms publish`); its public link stops answering. Every run reaches haij (no Idempotency-Key).",

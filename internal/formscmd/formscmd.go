@@ -100,6 +100,15 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 		run = func(c *client.Client, name string) int {
 			return runUnpublish(c, args[1:], stdout, stderr, jsonMode)
 		}
+	case "delete":
+		// Refused before the profile is even resolved: without --yes,
+		// nothing reaches haij. --help is answered below.
+		if !cmdutil.WantsHelp(args[1:]) {
+			if exit, ok := checkDelete(args[1:], stdout, stderr, jsonMode); !ok {
+				return exit
+			}
+		}
+		run = func(c *client.Client, _ string) int { return runDelete(c, args[1:], stdout, stderr, jsonMode) }
 	case "update":
 		run = func(c *client.Client, _ string) int { return runUpdate(c, args[1:], stdout, stderr, jsonMode) }
 	case "fields":
@@ -536,6 +545,76 @@ func runArchive(c *client.Client, profileName string, args []string, stdout, std
 	}
 	replay.Note(stderr)
 	fmt.Fprintf(stdout, "Archived form %s (status=%s)\n", form.ID, form.Status)
+	return 0
+}
+
+// deleteWarning says what `forms delete` removes, from haij's spec.
+const deleteWarning = "This deletes the form for good, with its fields, sections, conditions, entries and their uploaded files, " +
+	"exports, statistics and embed settings; it cannot be undone. Workflows and email templates that used it are kept"
+
+// deleteArgs reads `forms delete`: the form id (positional or --id),
+// --yes and --idempotency-key. Unlike get it never falls back to the
+// project's default form.
+func deleteArgs(args []string) (id, idempotencyKey string, yes bool) {
+	var rest []string
+	for _, a := range args {
+		if a == "--yes" {
+			yes = true
+			continue
+		}
+		rest = append(rest, a)
+	}
+	id, idempotencyKey = parseTransitionArgs(rest)
+	return id, idempotencyKey, yes
+}
+
+// checkDelete refuses a delete with no form id or no --yes, before any
+// request (#52).
+func checkDelete(args []string, stdout, stderr io.Writer, jsonMode bool) (int, bool) {
+	id, _, yes := deleteArgs(args)
+	switch {
+	case id == "":
+		return emit(envelope.Failure("missing_form_id", "haij forms delete requires <form_id> and --yes", nil), stdout, stderr, jsonMode, 2), false
+	case !yes:
+		env := envelope.Failure("confirmation_required",
+			fmt.Sprintf("haij forms delete %s needs --yes. %s. To keep it recoverable, archive it instead.", id, deleteWarning),
+			map[string]string{"form_id": id})
+		env.Breadcrumbs = []envelope.Breadcrumb{
+			{Action: "check the form first", Cmd: fmt.Sprintf("haij forms get %s", id)},
+			{Action: "archive it (recoverable)", Cmd: fmt.Sprintf("haij forms archive %s", id)},
+			{Action: "delete it for good", Cmd: fmt.Sprintf("haij forms delete %s --yes", id)},
+		}
+		return emit(env, stdout, stderr, jsonMode, 2), false
+	}
+	return 0, true
+}
+
+// runDelete implements `haij forms delete <id> --yes` (#52): POST on
+// the deletion resource removes the form for good (haij#2586). No
+// derived Idempotency-Key, as for every state change (#47); a second
+// run answers 404 not_found.
+func runDelete(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	id, idempotencyKey, _ := deleteArgs(args)
+	replay := &cmdutil.Replay{Check: fmt.Sprintf("haij forms get %s", id)}
+	del, err := c.DeleteForm(client.WithResponseInfo(context.Background(), &replay.Info), id, idempotencyKey)
+	if err != nil {
+		return emitClientError(err, stdout, stderr, jsonMode)
+	}
+	if del.ID == "" {
+		del.ID = id
+	}
+	summary := fmt.Sprintf("Deleted form %s for good", del.ID)
+	if jsonMode {
+		env := envelope.Success(del, summary, []envelope.Breadcrumb{
+			{Action: "list forms", Cmd: "haij forms list"},
+		})
+		replay.Mark(&env)
+		b, _ := envelope.Render(env)
+		fmt.Fprintln(stdout, string(b))
+		return 0
+	}
+	replay.Note(stderr)
+	fmt.Fprintln(stdout, summary)
 	return 0
 }
 
@@ -1047,6 +1126,10 @@ Subcommands:
   archive   Move a form to archived state
   restore   Move an archived form back to draft
   unpublish Move a published form back to draft; its public link stops answering
+  delete    Delete a form for good with --yes: its fields, sections, entries and
+            their files go too, and it cannot be undone (archive keeps it
+            recoverable). A form an installed app owns is refused: uninstall
+            the app in haij first
   update    Change a form's --title, --description, --display-mode or
             --save-progress-on-device; its texts (--title, --description,
             --submit-button-label, --success-title, --success-message,

@@ -77,6 +77,8 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 			return 0
 		}
 		return runPull(args[1:], globalProfileFlag, jsonMode, stdout, stderr, factory)
+	case args[0] == "domains" || args[0] == "consent" || args[0] == "tags":
+		return runSite(args, globalProfileFlag, jsonMode, stdout, stderr, factory)
 	}
 
 	fmt.Fprintf(stderr, "haij env: unknown subcommand %q\n", args[0])
@@ -92,28 +94,8 @@ func runPull(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 		}
 	}
 
-	p, cfg, res, err := profile.LoadAndResolve(profile.ResolveOptions{
-		Flag: globalProfileFlag,
-		Env:  os.Getenv("HAIJ_PROFILE"),
-	})
-	if err != nil {
-		return authcmd.EmitProfileError(err, stdout, stderr, jsonMode)
-	}
-	if !p.Authenticated() {
-		env := envelope.Failure(
-			"profile_not_authenticated",
-			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, res.Name),
-			map[string]string{"profile": res.Name},
-		)
-		env.Breadcrumbs = []envelope.Breadcrumb{
-			{Action: "login", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key <token>", res.Name)},
-		}
-		return emit(env, stdout, stderr, jsonMode, 1)
-	}
-
-	c := factory(p, res.Name)
-
-	if exit, ok := preflightEntitlements(c, cfg, res.Name, stdout, stderr, jsonMode); !ok {
+	c, exit, ok := clientFor(globalProfileFlag, jsonMode, stdout, stderr, factory)
+	if !ok {
 		return exit
 	}
 
@@ -148,6 +130,34 @@ func runPull(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 
 	renderTextDump(stdout, pulled)
 	return 0
+}
+
+// clientFor resolves the active profile, refuses one with no token, and
+// runs the 24h entitlement preflight; ok=false means return exit.
+func clientFor(globalProfileFlag string, jsonMode bool, stdout, stderr io.Writer, factory ClientFactory) (*client.Client, int, bool) {
+	p, cfg, res, err := profile.LoadAndResolve(profile.ResolveOptions{
+		Flag: globalProfileFlag,
+		Env:  os.Getenv("HAIJ_PROFILE"),
+	})
+	if err != nil {
+		return nil, authcmd.EmitProfileError(err, stdout, stderr, jsonMode), false
+	}
+	if !p.Authenticated() {
+		env := envelope.Failure(
+			"profile_not_authenticated",
+			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, res.Name),
+			map[string]string{"profile": res.Name},
+		)
+		env.Breadcrumbs = []envelope.Breadcrumb{
+			{Action: "login", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key <token>", res.Name)},
+		}
+		return nil, emit(env, stdout, stderr, jsonMode, 1), false
+	}
+	c := factory(p, res.Name)
+	if exit, ok := preflightEntitlements(c, cfg, res.Name, stdout, stderr, jsonMode); !ok {
+		return nil, exit, false
+	}
+	return c, 0, true
 }
 
 // preflightEntitlements mirrors formscmd.preflightEntitlements so the
@@ -384,7 +394,7 @@ func emitClientError(err error, stdout, stderr io.Writer, jsonMode bool) int {
 	return emit(env, stdout, stderr, jsonMode, 1)
 }
 
-const helpText = `haij env — pull tenant config
+const helpText = `haij env — tenant config and the site setup
 
 Subcommands:
   pull    Print sanitized config to stdout (plan, api keys, webhooks, plugins, the
@@ -393,6 +403,29 @@ Subcommands:
           (the loader's data-company-key), the sites forms may be framed on,
           whether the consent banner is on, and the tracking tags (kind, GA4
           measurement ID, consent category, source)
+  domains add <domain>
+          Let the forms be embedded on a site (and its subdomains); a URL is
+          stored as its bare host. Already listed: nothing changes. A list as
+          long as the plan allows is refused (domain_limit_reached, with
+          details.limit and details.count)
+  domains remove <domain>
+          Stop a site from embedding the forms; a domain not on the list is
+          fine too. Framed there, a form shows blank within a few seconds
+  consent enable
+          Turn the cookie consent banner on: installs the Cookie Consent app
+          with its default banner if needed and switches it on. It never
+          starts a charge: a plan without the app is forbidden (exit 3), one
+          that would pay for it as an add-on payment_required (install it in
+          haij, where its price shows). Switching it off is done in haij
+  tags add --measurement-id <G-…>
+          Make the site load Google Analytics 4 with that measurement ID,
+          under the analytics consent category (with the banner on, it loads
+          once a visitor allows analytics). The same ID again changes nothing;
+          another adds a second tag. --kind is ga4, the only kind the API
+          sets; changing or removing a tag is done in haij
+
+  domains add, consent enable and tags add take --idempotency-key; none is
+  derived, since haij answers a repeat by itself.
 
 Common flags:
   --profile <name>   Override the active profile

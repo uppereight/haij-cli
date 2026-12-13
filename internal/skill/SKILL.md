@@ -142,9 +142,40 @@ setup" and "Tags"):
   `ga4` tag, `null` for any other kind; `source` is `tenant` for a tag set up
   on the Tracking page, else the key of the app that adds it.
 
-These four are read-only: add a domain, switch the banner on or set a GA4 tag
-in haij. A haij older than these fields sends none of them (`null` in
-`--json`, "not reported" in the text).
+A haij older than these fields sends none of them (`null` in `--json`, "not
+reported" in the text).
+
+#### Set up the site: domains, the consent banner, GA4
+
+```bash
+haij env domains add shop.example.com --json      # also covers www.shop.example.com
+haij env domains remove old.example.com
+haij env consent enable --json                    # installs the Cookie Consent app if needed
+haij env tags add --measurement-id G-1A2BCD345E --json
+haij env pull                                     # check: Site setup and Tags
+```
+
+- `domains add` stores a pasted URL as its bare host and answers `{domain,
+  allowed_domains, added}`; `added: false` means the list held it already and
+  nothing changed. A wildcard or a name without a dot is `validation_failed`.
+  A list as long as the plan allows is `domain_limit_reached` (exit 1), with
+  `details.limit` and `details.count`: remove `count - limit + 1` domains
+  first, or the owner changes the plan. `domains remove` answers the same
+  whether the domain was listed or not. Forms answer on a new site, or show
+  blank on a removed one, within a few seconds.
+- `consent enable` answers `{installed, enabled, installed_now}`. It never
+  starts a charge: a plan without the app is `forbidden` (exit 3), and one
+  that would pay for it as an add-on is `payment_required` (exit 1); then the
+  owner installs it in haij, where its price shows. The banner's texts and
+  design, and switching it off, are done in haij.
+- `tags add` sets a GA4 tag only (`--kind ga4`, the default) under the
+  `analytics` consent category: with the banner on it loads once a visitor
+  allows analytics. The same ID again changes nothing (`added: false`, or a
+  tag switched off is on again); another ID adds a second tag. Changing or
+  removing a tag is done in haij.
+- None of them derives an Idempotency-Key (haij answers a repeat by itself);
+  `--idempotency-key` is sent when given. MCP: `haij_add_allowed_domain`,
+  `haij_remove_allowed_domain`, `haij_enable_consent`, `haij_add_ga4_tag`.
 
 ### `forms` — manage forms
 

@@ -43,3 +43,55 @@ func handleGetEmailLayout(ctx context.Context, c *client.Client) (any, error) {
 	}
 	return successResult(l), nil
 }
+
+// The site setup writes (#24, haij#2762), as haij env domains, consent
+// and tags do them.
+
+func handleAddAllowedDomain(ctx context.Context, c *client.Client, args map[string]any) (any, error) {
+	domain, _ := args["domain"].(string)
+	if strings.TrimSpace(domain) == "" {
+		return nil, requiredArg("domain")
+	}
+	key, _ := args["idempotency_key"].(string)
+	var info client.ResponseInfo
+	res, err := c.AddAllowedDomain(client.WithResponseInfo(ctx, &info), domain, key)
+	if err != nil {
+		return nil, wrapAPIError(err)
+	}
+	return writeResult(res, &info), nil
+}
+
+func handleRemoveAllowedDomain(ctx context.Context, c *client.Client, args map[string]any) (any, error) {
+	domain, _ := args["domain"].(string)
+	if strings.TrimSpace(domain) == "" {
+		return nil, requiredArg("domain")
+	}
+	if err := c.RemoveAllowedDomain(ctx, domain); err != nil {
+		return nil, wrapAPIError(err)
+	}
+	return successResult(map[string]any{"domain": domain, "removed": true}), nil
+}
+
+func handleEnableConsent(ctx context.Context, c *client.Client, args map[string]any) (any, error) {
+	key, _ := args["idempotency_key"].(string)
+	var info client.ResponseInfo
+	res, err := c.EnableConsent(client.WithResponseInfo(ctx, &info), key)
+	if err != nil {
+		return nil, wrapAPIError(err)
+	}
+	return writeResult(res, &info), nil
+}
+
+func handleAddGA4Tag(ctx context.Context, c *client.Client, args map[string]any) (any, error) {
+	id, _ := args["measurement_id"].(string)
+	if strings.TrimSpace(id) == "" {
+		return nil, requiredArg("measurement_id")
+	}
+	key, _ := args["idempotency_key"].(string)
+	var info client.ResponseInfo
+	res, err := c.AddGA4Tag(client.WithResponseInfo(ctx, &info), id, key)
+	if err != nil {
+		return nil, wrapAPIError(err)
+	}
+	return writeResult(res, &info), nil
+}

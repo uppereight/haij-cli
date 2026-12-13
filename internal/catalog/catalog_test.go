@@ -281,6 +281,10 @@ func entryFunc(name string) string {
 		"haij forms fields update":       "formscmd.runFieldsUpdate",
 		"haij forms fields remove":       "formscmd.runFieldsRemove",
 		"haij forms pages list":          "formscmd.runPagesList",
+		"haij env domains add":           "envcmd.runDomainsAdd",
+		"haij env domains remove":        "envcmd.runDomainsRemove",
+		"haij env consent enable":        "envcmd.runConsentEnable",
+		"haij env tags add":              "envcmd.runTagsAdd",
 		"haij forms pages add":           "formscmd.runPagesAdd",
 		"haij forms pages update":        "formscmd.runPagesUpdate",
 		"haij forms pages remove":        "formscmd.runPagesRemove",
@@ -465,6 +469,7 @@ var effectStops = map[string]bool{
 	"templatescmd.Run": true,
 	"contactscmd.Run":  true,
 	"apikeyscmd.Run":   true,
+	"envcmd.Run":       true,
 	"triggercmd.Run":   true,
 	"mcpcmd.RunServe":  true,
 }

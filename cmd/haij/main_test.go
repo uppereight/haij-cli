@@ -99,7 +99,7 @@ func TestPhantomCommandsFailUnderHelp(t *testing.T) {
 	for _, line := range []string{
 		"entries destroy",
 		"listen status",
-		"forms delete", // DELETE /forms/:id archives; haij forms archive covers it (#34)
+		"forms destroy", // forms delete exists since #52; destroy never did
 		"forms fields nope",
 		"auth nope",
 		"env nope",

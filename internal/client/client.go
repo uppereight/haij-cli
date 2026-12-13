@@ -300,6 +300,27 @@ func (c *Client) ArchiveForm(ctx context.Context, id, idempotencyKey string) (*F
 	return &wrap.Data, nil
 }
 
+// FormDeletion is the answer to a form deletion: the id and deleted true.
+type FormDeletion struct {
+	ID      string `json:"id"`
+	Deleted bool   `json:"deleted"`
+}
+
+// DeleteForm deletes a form for good, with its fields, sections, entries
+// and their files (POST /forms/:id/deletion, haij#2586). It cannot be
+// undone; DELETE /forms/:id only archives, which ArchiveForm does through
+// /archival. A form owned by an installed app answers 422 invalid_state;
+// an unknown or already deleted one 404.
+func (c *Client) DeleteForm(ctx context.Context, id, idempotencyKey string) (*FormDeletion, error) {
+	var wrap struct {
+		Data FormDeletion `json:"data"`
+	}
+	if err := c.do(ctx, "POST", "/api/v1/forms/"+url.PathEscape(id)+"/deletion", nil, nil, idempotencyKey, &wrap); err != nil {
+		return nil, err
+	}
+	return &wrap.Data, nil
+}
+
 // RestoreForm moves an archived form back to draft (DELETE on the
 // archival resource). Idempotent.
 func (c *Client) RestoreForm(ctx context.Context, id, idempotencyKey string) (*Form, error) {

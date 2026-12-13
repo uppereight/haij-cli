@@ -171,7 +171,19 @@ haij forms unpublish <form_id>
 # Archive a published form, and move it back to draft
 haij forms archive <form_id>
 haij forms restore <form_id>
+
+# Delete a form for good: cannot be undone, needs --yes
+haij forms delete <form_id> --yes
 ```
+
+`forms delete` removes the form with its fields, sections, conditions, entries
+and their uploaded files, exports and statistics; workflows and email
+templates that used it are kept, detached. It cannot be undone, so it needs
+`--yes`: without it the command sends nothing and exits 2
+(`confirmation_required`). Prefer `forms archive` unless the owner asked for
+the form to be gone. A form an installed app owns (e.g. the Withdrawal Button
+form) is `invalid_state` (exit 1): it is removed by uninstalling the app in
+haij. A second delete, or an unknown id, is `not_found` (exit 5).
 
 `save_progress_on_device` (in `forms get`, `list`, `create` and `update`) says
 whether the form shows "Save and continue later", which keeps a respondent's
@@ -757,7 +769,7 @@ haij doctor --json
   `--idempotency-key`, another `--external-id` (`entries create`) or
   another `--label` (`webhooks create`) makes a new request.
 - State changes derive no key, so every run reaches haij: `forms
-  publish`, `unpublish`, `archive` and `restore`, `workflows update` and `publish`,
+  publish`, `unpublish`, `archive`, `restore` and `delete`, `workflows update` and `publish`,
   `webhooks retry`, `contacts consent grant`. Before 0.13.2 they did, and
   a repeat within 24h after the state changed in between reported success
   and did nothing. `--no-idempotency` is still accepted there and changes

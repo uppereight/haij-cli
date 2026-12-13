@@ -468,6 +468,12 @@ var effectStops = map[string]bool{
 // mutatingVerbs are the HTTP verbs that change server state.
 var mutatingVerbs = map[string]bool{"POST": true, "PATCH": true, "PUT": true, "DELETE": true}
 
+// deletesByPost are the client methods that delete with a POST on a
+// deletion resource rather than a DELETE: haij's DELETE /forms/:id
+// archives, so a form is deleted through POST /forms/:id/deletion
+// (haij#2586, #52).
+var deletesByPost = map[string]bool{"DeleteForm": true}
+
 // TestCatalogEffects ties each row's effect to the client methods its
 // command reaches and the verb each sends (clientVerbs): a read row
 // reaches no POST, PATCH, PUT or DELETE, a write or delete row reaches at
@@ -494,7 +500,7 @@ func TestCatalogEffects(t *testing.T) {
 				called[m+" ("+verb+")"] = true
 				if mutatingVerbs[verb] {
 					writes[fmt.Sprintf("%s (%s) via %s", m, verb, trail(from, fn))] = true
-					deletes = deletes || verb == "DELETE"
+					deletes = deletes || verb == "DELETE" || deletesByPost[m]
 				}
 			}
 		}

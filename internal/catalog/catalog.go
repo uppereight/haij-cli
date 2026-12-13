@@ -189,12 +189,47 @@ var catalog = []Command{
 		Idempotent: true,
 	},
 
-	// ---- env (1) ------------------------------------------------------
+	// ---- env (5) ------------------------------------------------------
 	{
 		Name:       "haij env pull",
 		Flags:      []Flag{profileFlag, jsonFlag},
 		Summary:    "Print sanitized tenant config (api-key labels, plan, webhook endpoints, plugins) and setup state: the sending domain (status, blocker, whether campaigns can be sent), Reviews (review link and badge, when the app is on), email_layout_exists, and the site setup: company_key (the loader's data-company-key), allowed_domains (the sites forms may be framed on), consent (installed, enabled) and tags (kind, GA4 measurement_id, category, source).",
 		Effect:     EffectRead,
+		Idempotent: true,
+	}, {
+		Name:       "haij env domains add",
+		Flags:      []Flag{{Name: "--idempotency-key", Type: "string"}, profileFlag, jsonFlag},
+		Summary:    "Let the forms be embedded on a site and its subdomains (POST /allowed_domains); a URL is stored as its bare host. data is {domain, allowed_domains, added}; added is false when the list held it already (nothing changed). A list as long as the plan allows is domain_limit_reached, with details.limit and details.count. No derived Idempotency-Key.",
+		Effect:     EffectWrite,
+		Idempotent: true,
+		Args:       []Arg{{Name: "domain", Required: true}},
+	},
+	{
+		Name:       "haij env domains remove",
+		Flags:      []Flag{profileFlag, jsonFlag},
+		Summary:    "Stop a site from embedding the forms (DELETE /allowed_domains/:name); a domain the list does not hold is fine too. A form framed there shows blank within a few seconds.",
+		Effect:     EffectDelete,
+		Idempotent: true,
+		Args:       []Arg{{Name: "domain", Required: true}},
+	},
+	{
+		Name:       "haij env consent enable",
+		Flags:      []Flag{{Name: "--idempotency-key", Type: "string"}, profileFlag, jsonFlag},
+		Summary:    "Turn the cookie consent banner on (POST /consent/activation): installs the Cookie Consent app with its default banner if needed and switches it on. data is {installed, enabled, installed_now}. Never starts a charge: a plan without the app is forbidden (exit 3), a billed add-on payment_required. Switching it off is done in haij.",
+		Effect:     EffectWrite,
+		Idempotent: true,
+	},
+	{
+		Name: "haij env tags add",
+		Flags: []Flag{
+			{Name: "--measurement-id", Type: "string", Required: true},
+			{Name: "--kind", Type: "enum", Values: []string{"ga4"}},
+			{Name: "--idempotency-key", Type: "string"},
+			profileFlag,
+			jsonFlag,
+		},
+		Summary:    "Make the site load Google Analytics 4 with --measurement-id (POST /tracking_tags), under the analytics consent category. data is the tag {kind, measurement_id, category, source, added}; the same ID again changes nothing (or switches it on again), another adds a second tag. Changing or removing a tag is done in haij.",
+		Effect:     EffectWrite,
 		Idempotent: true,
 	},
 

@@ -90,6 +90,10 @@ var TOOL_NAMES = []string{
 	"haij_untag_contact",
 	"haij_withdraw_consent",
 	"haij_get_env",
+	"haij_add_allowed_domain",
+	"haij_remove_allowed_domain",
+	"haij_enable_consent",
+	"haij_add_ga4_tag",
 	"haij_get_brand",
 	"haij_get_email_layout",
 }
@@ -730,10 +734,67 @@ var tools = []Tool{
 		Name:        "haij_get_env",
 		Title:       "Get workspace configuration",
 		Annotations: Annotations{Title: "Get workspace configuration", ReadOnlyHint: true, IdempotentHint: true},
-		Description: "Returns the workspace's developer configuration, with no secret in it: plan, API keys (label and prefix only), webhooks (no signing secret), installed plugins, the sending domain and whether campaigns can be sent, Reviews, email_layout_exists, and what a site that embeds haij needs: company_key (the loader script's data-company-key, not a secret), allowed_domains (the sites forms may be framed on; empty, no outside site can frame them, and a form framed elsewhere shows blank), consent {installed, enabled} (the cookie banner; while it is not enabled a visitor cannot consent, so a tag that waits for consent never fires) and tags [{kind, measurement_id (GA4 only, else null), category, source}], the tracking tags the site loads. These four are read-only here: change them in haij. Same data as haij env pull.",
+		Description: "Returns the workspace's developer configuration, with no secret in it: plan, API keys (label and prefix only), webhooks (no signing secret), installed plugins, the sending domain and whether campaigns can be sent, Reviews, email_layout_exists, and what a site that embeds haij needs: company_key (the loader script's data-company-key, not a secret), allowed_domains (the sites forms may be framed on; empty, no outside site can frame them, and a form framed elsewhere shows blank), consent {installed, enabled} (the cookie banner; while it is not enabled a visitor cannot consent, so a tag that waits for consent never fires) and tags [{kind, measurement_id (GA4 only, else null), category, source}], the tracking tags the site loads. Change them with haij_add_allowed_domain, haij_remove_allowed_domain, haij_enable_consent and haij_add_ga4_tag; the rest is done in haij. Same data as haij env pull.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"properties": {},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_add_allowed_domain",
+		Title:       "Allow a site to embed the forms",
+		Annotations: Annotations{Title: "Allow a site to embed the forms", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Adds a domain to the sites haij forms may be embedded on (haij_get_env's allowed_domains); it covers its subdomains, and a URL is stored as its bare host. structuredContent is {domain, allowed_domains, added}; added is false when the list held it already (nothing changed). A wildcard or a name without a dot is validation_failed. A list as long as the plan allows is domain_limit_reached, with details.limit and details.count: remove count - limit + 1 domains first, or change the plan. Published forms answer on the new site within a few seconds.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["domain"],
+			"properties": {
+				"domain":          {"type": "string", "minLength": 1, "maxLength": 2000, "description": "The site's domain, e.g. shop.example.com, or a URL on it."},
+				"idempotency_key": {"type": "string", "maxLength": 255, "description": "Optional; a repeat with the same key within 24 hours returns the first answer."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_remove_allowed_domain",
+		Title:       "Stop a site from embedding the forms",
+		Annotations: Annotations{Title: "Stop a site from embedding the forms", DestructiveHint: true, IdempotentHint: true, OpenWorldHint: true},
+		Description: "Takes a domain off the sites haij forms may be embedded on; a domain not on the list answers the same. A form framed on that site shows blank within a few seconds (a form with its own embed settings keeps the sites those name).",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["domain"],
+			"properties": {
+				"domain": {"type": "string", "minLength": 1, "description": "The domain to remove, e.g. shop.example.com."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_enable_consent",
+		Title:       "Turn the cookie consent banner on",
+		Annotations: Annotations{Title: "Turn the cookie consent banner on", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Makes the site load the cookie consent banner: installs the Cookie Consent app with its default banner when the workspace lacks it, and switches it on. structuredContent is {installed, enabled, installed_now}. Until it is on, a visitor cannot consent, so a tag that waits for consent (GA4) never fires. It never starts a charge: a plan without the app answers forbidden, and one that would pay for it as an add-on payment_required (the owner installs it in haij, where its price shows). The banner's texts and design, and switching it off, are done in haij.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"properties": {
+				"idempotency_key": {"type": "string", "maxLength": 255, "description": "Optional; a repeat with the same key within 24 hours returns the first answer."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_add_ga4_tag",
+		Title:       "Add a Google Analytics 4 tag",
+		Annotations: Annotations{Title: "Add a Google Analytics 4 tag", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Makes the site load Google Analytics 4 with the measurement ID, under the analytics consent category: with the consent banner on, it loads once a visitor allows analytics. structuredContent is the tag {kind, measurement_id, category, source, added}; added is false when the workspace had a GA4 tag of its own with that ID (nothing changed, or it was switched on again). Another ID adds a second tag; it does not replace the first. A value that is not a GA4 measurement ID is validation_failed. Changing or removing a tag is done in haij.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["measurement_id"],
+			"properties": {
+				"measurement_id":  {"type": "string", "minLength": 1, "maxLength": 64, "description": "The GA4 measurement ID, e.g. G-1A2BCD345E."},
+				"idempotency_key": {"type": "string", "maxLength": 255, "description": "Optional; a repeat with the same key within 24 hours returns the first answer."}
+			},
 			"additionalProperties": false
 		}`),
 	},

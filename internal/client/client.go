@@ -1948,6 +1948,85 @@ func (c *Client) EnvPull(ctx context.Context) (*Env, error) {
 	return &wrap.Data, nil
 }
 
+// AllowedDomainResult answers an allowed-domain add (haij#2762): the
+// host as stored and the whole list after it. Added is true on 201,
+// false on 200 (the list held it already; nothing changed).
+type AllowedDomainResult struct {
+	Domain         string   `json:"domain"`
+	AllowedDomains []string `json:"allowed_domains"`
+	Added          bool     `json:"added"`
+}
+
+// AddAllowedDomain lets the forms be framed on domain (and its
+// subdomains). A URL is stored as its bare host. A list as long as the
+// plan allows answers 422 domain_limit_reached, with details.limit and
+// details.count. No Idempotency-Key is derived: haij answers a repeat 200
+// on its own, and a derived key would replay "added" after a removal.
+func (c *Client) AddAllowedDomain(ctx context.Context, domain, idempotencyKey string) (*AllowedDomainResult, error) {
+	var wrap struct {
+		Data AllowedDomainResult `json:"data"`
+	}
+	body := map[string]any{"allowed_domain": map[string]string{"domain": domain}}
+	status, err := c.doStatus(ctx, "POST", "/api/v1/allowed_domains", nil, body, idempotencyKey, &wrap)
+	if err != nil {
+		return nil, err
+	}
+	wrap.Data.Added = status == http.StatusCreated
+	return &wrap.Data, nil
+}
+
+// RemoveAllowedDomain takes domain off the list; a domain the list does
+// not hold answers 204 too.
+func (c *Client) RemoveAllowedDomain(ctx context.Context, domain string) error {
+	return c.do(ctx, "DELETE", "/api/v1/allowed_domains/"+url.PathEscape(domain), nil, nil, "", nil)
+}
+
+// ConsentActivation answers a consent activation: the state env reads as
+// consent. InstalledNow is true on 201 (this call installed the Cookie
+// Consent app), false on 200 (it was installed; now it is on).
+type ConsentActivation struct {
+	EnvConsent
+	InstalledNow bool `json:"installed_now"`
+}
+
+// EnableConsent installs the Cookie Consent app when the workspace lacks
+// it and switches it on. It never starts a charge: a plan without the app
+// is 403, an install that would be billed 402 payment_required. Switching
+// it off is done in haij.
+func (c *Client) EnableConsent(ctx context.Context, idempotencyKey string) (*ConsentActivation, error) {
+	var wrap struct {
+		Data EnvConsent `json:"data"`
+	}
+	status, err := c.doStatus(ctx, "POST", "/api/v1/consent/activation", nil, nil, idempotencyKey, &wrap)
+	if err != nil {
+		return nil, err
+	}
+	return &ConsentActivation{EnvConsent: wrap.Data, InstalledNow: status == http.StatusCreated}, nil
+}
+
+// TrackingTagResult answers a tag add: the tag as env lists it. Added
+// is true on 201, false on 200 (the workspace had a GA4 tag of its own
+// with that ID; one switched off is on again).
+type TrackingTagResult struct {
+	EnvTag
+	Added bool `json:"added"`
+}
+
+// AddGA4Tag makes the site load Google Analytics 4 with measurementID,
+// under the analytics consent category. Another ID adds a second tag;
+// changing or removing one is done in haij.
+func (c *Client) AddGA4Tag(ctx context.Context, measurementID, idempotencyKey string) (*TrackingTagResult, error) {
+	var wrap struct {
+		Data EnvTag `json:"data"`
+	}
+	body := map[string]any{"tracking_tag": map[string]string{"kind": "ga4", "measurement_id": measurementID}}
+	status, err := c.doStatus(ctx, "POST", "/api/v1/tracking_tags", nil, body, idempotencyKey, &wrap)
+	if err != nil {
+		return nil, err
+	}
+	return &TrackingTagResult{EnvTag: wrap.Data, Added: status == http.StatusCreated}, nil
+}
+
 // Brand is the workspace brand as the SDK manifest serves it
 // (haij#2558): Core holds the design tokens that are set and the resolved
 // properties of the parts every surface draws (core.components), Plugins

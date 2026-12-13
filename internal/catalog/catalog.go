@@ -193,7 +193,7 @@ var catalog = []Command{
 	{
 		Name:       "haij env pull",
 		Flags:      []Flag{profileFlag, jsonFlag},
-		Summary:    "Print sanitized tenant config (api-key labels, plan, webhook endpoints, plugins) and setup state: the sending domain (status, blocker, whether campaigns can be sent), Reviews (review link and badge, when the app is on) and email_layout_exists.",
+		Summary:    "Print sanitized tenant config (api-key labels, plan, webhook endpoints, plugins) and setup state: the sending domain (status, blocker, whether campaigns can be sent), Reviews (review link and badge, when the app is on), email_layout_exists, and the site setup: company_key (the loader's data-company-key), allowed_domains (the sites forms may be framed on), consent (installed, enabled) and tags (kind, GA4 measurement_id, category, source).",
 		Effect:     EffectRead,
 		Idempotent: true,
 	},

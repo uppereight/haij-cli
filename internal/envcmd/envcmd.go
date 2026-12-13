@@ -3,7 +3,8 @@
 // Today the only subcommand is `env pull` (spec 30 test #17): a
 // sanitized dump of the tenant's developer configuration to stdout,
 // with the sending domain, Reviews and email-layout state since
-// haij#2558.
+// haij#2558 and the site setup (company key, allowed domains, consent,
+// tags) since haij#2569.
 // The contract is regression-tested both server-side (the controller
 // in app/app/controllers/api/v1/env_controller.rb) and client-side
 // (this package) — credentials, OAuth secrets, and HMAC signing
@@ -124,9 +125,16 @@ func runPull(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 	}
 
 	if jsonMode {
+		summary := fmt.Sprintf("%d api key(s), %d webhook(s), %d plugin(s)", len(pulled.APIKeys), len(pulled.Webhooks), len(pulled.Plugins))
+		if pulled.Tags != nil {
+			summary += fmt.Sprintf(", %d tag(s)", len(pulled.Tags))
+		}
+		if note := consentNote(pulled); note != "" {
+			summary += "; " + note
+		}
 		env := envelope.Success(
 			pulled,
-			fmt.Sprintf("%d api key(s), %d webhook(s), %d plugin(s)", len(pulled.APIKeys), len(pulled.Webhooks), len(pulled.Plugins)),
+			summary,
 			[]envelope.Breadcrumb{
 				{Action: "list api keys", Cmd: "haij apikeys list --json"},
 				{Action: "list webhooks", Cmd: "haij webhooks list --json"},
@@ -262,6 +270,73 @@ func renderTextDump(out io.Writer, env *client.Env) {
 	fmt.Fprintln(out)
 
 	fmt.Fprintf(out, "email_layout_exists: %t\n", env.EmailLayoutExists)
+	fmt.Fprintln(out)
+
+	renderSiteSetup(out, env)
+}
+
+// renderSiteSetup prints what a site that embeds haij needs (haij#2569,
+// #24): the loader's company key, the sites forms may be framed on, the
+// consent banner and the tags. A server from before it sends none.
+func renderSiteSetup(out io.Writer, env *client.Env) {
+	fmt.Fprintln(out, "Site setup:")
+	if env.CompanyKey == nil && env.AllowedDomains == nil && env.Consent == nil && env.Tags == nil {
+		fmt.Fprintln(out, "  (not reported by this haij)")
+		return
+	}
+	fmt.Fprintf(out, "  company_key:     %s\n", orDash(env.CompanyKey, "(not reported)"))
+	switch {
+	case env.AllowedDomains == nil:
+		fmt.Fprintln(out, "  allowed_domains: (not reported)")
+	case len(env.AllowedDomains) == 0:
+		fmt.Fprintln(out, "  allowed_domains: (none: no outside site can frame a form)")
+	default:
+		ds := make([]string, len(env.AllowedDomains))
+		for i, d := range env.AllowedDomains {
+			ds[i] = safe(d)
+		}
+		fmt.Fprintf(out, "  allowed_domains: %s\n", strings.Join(ds, ", "))
+	}
+	switch c := env.Consent; {
+	case c == nil:
+		fmt.Fprintln(out, "  consent:         (not reported)")
+	case c.Enabled:
+		fmt.Fprintln(out, "  consent:         enabled (the site shows the cookie banner)")
+	case c.Installed:
+		fmt.Fprintln(out, "  consent:         installed, switched off (no banner)")
+	default:
+		fmt.Fprintln(out, "  consent:         not installed (no banner)")
+	}
+	fmt.Fprintln(out)
+
+	fmt.Fprintln(out, "Tags:")
+	switch {
+	case env.Tags == nil:
+		fmt.Fprintln(out, "  (not reported)")
+	case len(env.Tags) == 0:
+		fmt.Fprintln(out, "  (none)")
+	default:
+		tw := tabwriter.NewWriter(out, 2, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "  KIND\tMEASUREMENT_ID\tCATEGORY\tSOURCE")
+		for _, t := range env.Tags {
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", safe(t.Kind), orDash(t.MeasurementID, "-"), safe(t.Category), safe(t.Source))
+		}
+		_ = tw.Flush()
+	}
+	if note := consentNote(env); note != "" {
+		fmt.Fprintf(out, "\nnote: %s\n", note)
+	}
+}
+
+// consentNote warns when the site loads tags but shows no consent
+// banner: a visitor then has nothing to consent to, and a tag that
+// waits for consent (Google Analytics among them) never fires. That
+// cost a debugging round in #24.
+func consentNote(env *client.Env) string {
+	if len(env.Tags) == 0 || env.Consent == nil || env.Consent.Enabled {
+		return ""
+	}
+	return "the site loads tags but the Consent app is not enabled, so it shows no banner and a tag that waits for consent never fires"
 }
 
 func orDash(p *string, none string) string {
@@ -314,7 +389,10 @@ const helpText = `haij env — pull tenant config
 Subcommands:
   pull    Print sanitized config to stdout (plan, api keys, webhooks, plugins, the
           sending domain and whether campaigns can be sent, Reviews, and whether
-          the company email layout exists)
+          the company email layout exists) and the site setup: the company key
+          (the loader's data-company-key), the sites forms may be framed on,
+          whether the consent banner is on, and the tracking tags (kind, GA4
+          measurement ID, consent category, source)
 
 Common flags:
   --profile <name>   Override the active profile

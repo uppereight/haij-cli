@@ -555,7 +555,7 @@ func renderTemplate(out io.Writer, t *client.EmailTemplate) {
 	fmt.Fprintf(out, "design:          %s\n", designLine(t.Design))
 	fmt.Fprintf(out, "generation:      %s\n", generationStatus(t))
 	fmt.Fprintf(out, "blocks:          %d\n", len(t.Blocks))
-	for _, row := range blockRows(t.Blocks) {
+	for _, row := range BlockRows(t.Blocks) {
 		fmt.Fprintln(out, row)
 	}
 	if t.Starter {
@@ -652,11 +652,16 @@ Subcommands:
             --form-id <id> ("" unlinks the form)
   blocks add       Add a block to a draft: <id> --zone header|body|footer --type <type>
                    [--position N] [--locale L] [--content '<json>'] [--body-html H]
-                   [--style '<json>'] [--idempotency-key K]
+                   [--style '<json>'] [--idempotency-key K]; --parent-block-id <block_id>
+                   [--column-index N] puts it inside a Columns block's column or a Dynamic
+                   content block's variant (its place in variants, Otherwise last; default 0)
+                   and in that block's zone, so --zone may be left out
   blocks update    Change a block: <id> <block_id> [--content '<json>'] [--body-html H]
                    [--style '<json>'] [--position N] [--locale L]; content and style merge,
-                   null removes a key
-  blocks move      Move a block: <id> <block_id> --position N (0 is first; past the end, last)
+                   null removes a key; --parent-block-id/--column-index move it inside
+                   a block, --top-level out to its zone (without --position it goes last)
+  blocks move      Move a block: <id> <block_id> --position N (0 is first; past the end,
+                   last) and/or --parent-block-id B [--column-index N] or --top-level
   blocks remove    Delete a block, with any blocks inside it (Columns, Dynamic content)
   locales add      Add a language to a draft: <id> <locale>, copied from the main language;
                    translate it with update/blocks update --locale (removing one is in haij)
@@ -671,7 +676,9 @@ invalid_state (exit 1), and one the AI is still writing answers
 generation_in_progress (exit 1; retry after the Retry-After seconds). A block's
 content values are text (a number or true/false is stored as text; an object
 or a list is refused, except Social links' links); a Text block's copy is
---body-html; a Columns block's column_count is 1, 2 or 3; a link (Button url,
+--body-html; a Columns block's column_count is 1, 2 or 3; only heading, text,
+image, button, divider, spacer and merge_field blocks go inside a Columns or
+Dynamic content block; a link (Button url,
 Image src and link_url, Social links url) is http(s), mailto:, tel:, # or one
 merge tag; a Rating or Form CTA block's form_id is one of your forms.
 

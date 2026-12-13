@@ -96,6 +96,11 @@ var TOOL_NAMES = []string{
 	"haij_add_ga4_tag",
 	"haij_get_brand",
 	"haij_get_email_layout",
+	"haij_create_email_layout",
+	"haij_update_email_layout",
+	"haij_add_email_layout_block",
+	"haij_update_email_layout_block",
+	"haij_remove_email_layout_block",
 }
 
 // All returns the canonical catalogue. Order matches TOOL_NAMES.
@@ -533,13 +538,15 @@ var tools = []Tool{
 		Name:        "haij_add_template_block",
 		Title:       "Add block to draft email template",
 		Annotations: Annotations{Title: "Add block to draft email template", OpenWorldHint: true},
-		Description: "Adds a top-level block to a draft email template's zone, last or at position (0 is first; past the end, last). content values are text (a number or true/false is stored as text; an object or a list is refused, except a Social links block's links). A Text block's copy is body_html, never content.html. A Columns block's column_count is 1, 2 or 3. A Button url, an Image src or link_url and each Social links url is an http(s), mailto: or tel: link, # or one merge tag; a Rating or Form CTA block's form_id is one of the company's forms. Rating and Dynamic content need a plan that includes them (forbidden). A block inside Columns or Dynamic content, and an uploaded image, are made in haij. Two identical calls make two blocks unless they share idempotency_key. Only a draft is edited: a published, archived or starter template answers invalid_state, and one the AI is still writing answers generation_in_progress (retry after Retry-After seconds). Every refusal is validation_failed with details per field, and changes nothing.",
+		Description: "Adds a block to a draft email template: at the top level of zone, or with parent_block_id inside one of its Columns blocks (column_index: the column, from 0, below its column_count) or Dynamic content blocks (column_index: the variant's place in variants, Otherwise last); default column 0, and it takes that block's zone, so zone may be left out. Only heading, text, image, button, divider, spacer and merge_field blocks go inside one. Last among its siblings, or at position (0 is first; past the end, last). content values are text (a number or true/false is stored as text; an object or a list is refused, except a Social links block's links). A Text block's copy is body_html, never content.html. A Columns block's column_count is 1, 2 or 3. A Button url, an Image src or link_url and each Social links url is an http(s), mailto: or tel: link, # or one merge tag; a Rating or Form CTA block's form_id is one of the company's forms. Rating and Dynamic content need a plan that includes them (forbidden). An uploaded image is added in haij. Two identical calls make two blocks unless they share idempotency_key. Only a draft is edited: a published, archived or starter template answers invalid_state, and one the AI is still writing answers generation_in_progress (retry after Retry-After seconds). Every refusal is validation_failed with details per field, and changes nothing.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
-			"required": ["template_id", "zone", "block_type"],
+			"required": ["template_id", "block_type"],
 			"properties": {
 				"template_id":     {"type": "string", "description": "Email template uuid."},
-				"zone":            {"type": "string", "enum": ["header", "body", "footer"]},
+				"zone":            {"type": "string", "enum": ["header", "body", "footer"], "description": "Required unless parent_block_id is given."},
+				"parent_block_id": {"type": "string", "minLength": 1, "description": "A Columns or Dynamic content block of this template to put the block inside (haij_get_template's blocks)."},
+				"column_index":    {"type": "integer", "minimum": 0, "description": "With parent_block_id: the column (from 0) or the Dynamic content variant's place (Otherwise last). Default 0."},
 				"block_type":      {"type": "string", "description": "text, heading, button, image, divider, spacer, columns, merge_field, social_links, form_cta, rating or dynamic_content."},
 				"position":        {"type": "integer", "minimum": 0, "description": "Place among the zone's blocks, from 0; omit to add it last."},
 				"locale":          {"type": "string", "description": "The language content and body_html are written in; default the template's main language."},
@@ -555,7 +562,7 @@ var tools = []Tool{
 		Name:        "haij_update_template_block",
 		Title:       "Update or move block of draft email template",
 		Annotations: Annotations{Title: "Update or move block of draft email template", IdempotentHint: true, OpenWorldHint: true},
-		Description: "Changes a block of a draft email template; only the arguments given change. content and style are MERGED into the block's copy in locale (null removes a key; a language with no copy of its own starts from its main language's, so translating one key keeps the block's link). body_html replaces a Text block's copy. position alone moves the block among its siblings (0 is first; past the end, last). A block's zone and type never change: remove it and add another. The content rules of haij_add_template_block apply. Only a draft is edited: a published, archived or starter template answers invalid_state, and one the AI is still writing answers generation_in_progress (retry after Retry-After seconds). Every refusal is validation_failed with details per field, and changes nothing.",
+		Description: "Changes a block of a draft email template; only the arguments given change. content and style are MERGED into the block's copy in locale (null removes a key; a language with no copy of its own starts from its main language's, so translating one key keeps the block's link). body_html replaces a Text block's copy. position moves the block among its siblings (0 is first; past the end, last). parent_block_id and column_index move it into a Columns block's column or a Dynamic content block's variant, to another one, or out to its zone's top level (parent_block_id null); without position it goes last there. A block put inside another takes that block's zone; otherwise its zone and type never change: remove it and add another. The content rules of haij_add_template_block apply. Only a draft is edited: a published, archived or starter template answers invalid_state, and one the AI is still writing answers generation_in_progress (retry after Retry-After seconds). Every refusal is validation_failed with details per field, and changes nothing.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["template_id", "block_id"],
@@ -563,6 +570,8 @@ var tools = []Tool{
 				"template_id": {"type": "string", "description": "Email template uuid."},
 				"block_id":    {"type": "string", "description": "Block uuid, from haij_get_template's blocks."},
 				"position":    {"type": "integer", "minimum": 0},
+				"parent_block_id": {"type": ["string", "null"], "minLength": 1, "description": "Move it inside this Columns or Dynamic content block; null moves it out to its zone's top level."},
+				"column_index":    {"type": "integer", "minimum": 0, "description": "The column or variant place inside parent_block_id. Default: its own while it stays in the same block, else 0."},
 				"locale":      {"type": "string"},
 				"content":     {"type": "object", "description": "Merged into the block's copy in locale; null removes a key."},
 				"body_html":   {"type": "string", "description": "A Text block's copy in locale."},
@@ -813,10 +822,95 @@ var tools = []Tool{
 		Name:        "haij_get_email_layout",
 		Title:       "Get email layout",
 		Annotations: Annotations{Title: "Get email layout", ReadOnlyHint: true, IdempotentHint: true},
-		Description: "Returns the company email layout: its design and the header and footer blocks that wrap every template with use_company_layout. A workspace without one answers not_found (haij makes it when the email builder first opens the layout); haij_get_env's email_layout_exists says which. Same data as haij layout get.",
+		Description: "Returns the company email layout: its design and the header and footer blocks that wrap every template with use_company_layout. A workspace without one answers not_found (haij_create_email_layout makes it, as haij's email builder does on first open); haij_get_env's email_layout_exists says which. Same data as haij layout get.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"properties": {},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_create_email_layout",
+		Title:       "Make the company email layout",
+		Annotations: Annotations{Title: "Make the company email layout", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Makes the company email layout as haij's email builder does when it first opens it: the workspace logo (or its name as a heading) in the header, its name in the footer, a design that follows the workspace brand. structuredContent is {made, layout}; made is false when the workspace had a layout already (returned unchanged; a workspace has at most one). From then on each template whose use_company_layout is true is sent in it; a template made before then needs haij_update_template use_company_layout true.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"properties": {
+				"idempotency_key": {"type": "string", "maxLength": 255, "description": "Optional; a repeat with the same key within 24 hours returns the first answer."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_update_email_layout",
+		Title:       "Update the company email layout's design",
+		Annotations: Annotations{Title: "Update the company email layout's design", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Merges design into the company email layout's design: a key sent replaces the stored one, null removes it (that setting then follows the workspace brand), and a design read with haij_get_email_layout can be sent back whole. Its zones are header and footer only (each email keeps its own body style), template_style can only be styled, and tracking is each template's own: changing those is validation_failed, every reason at once, and nothing is saved. The change reaches every email sent in the layout from its next send or preview, campaigns already scheduled included. not_found while the workspace has no layout.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["design"],
+			"properties": {
+				"design": {"type": "object", "description": "Keys to merge into the layout's design, e.g. {\"accent_color\": \"#0f766e\", \"zones\": {\"footer\": {\"background_color\": \"#f3f4f6\"}}}; null removes a key."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_add_email_layout_block",
+		Title:       "Add block to the company email layout",
+		Annotations: Annotations{Title: "Add block to the company email layout", OpenWorldHint: true},
+		Description: "Adds a block to the company email layout's header or footer, or with parent_block_id inside one of the layout's own Columns or Dynamic content blocks (column_index as in haij_add_template_block). The request, content rules, plan gates and refusals are haij_add_template_block's, without template_id; a body block is validation_failed (each email's content is the body). The block is in every email sent in the layout from its next send or preview. not_found while the workspace has no layout. Two identical calls make two blocks unless they share idempotency_key.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["block_type"],
+			"properties": {
+				"zone":            {"type": "string", "enum": ["header", "footer"], "description": "Required unless parent_block_id is given."},
+				"block_type":      {"type": "string", "description": "text, heading, button, image, divider, spacer, columns, merge_field, social_links, form_cta, rating or dynamic_content."},
+				"parent_block_id": {"type": "string", "minLength": 1, "description": "One of the layout's Columns or Dynamic content blocks to put the block inside."},
+				"column_index":    {"type": "integer", "minimum": 0, "description": "With parent_block_id: the column (from 0) or the Dynamic content variant's place. Default 0."},
+				"position":        {"type": "integer", "minimum": 0, "description": "Place among its siblings, from 0; omitted, last."},
+				"locale":          {"type": "string", "description": "One of the layout's languages (en, sv and de for a layout haij made); default its main language."},
+				"content":         {"type": "object", "description": "The block's settings and copy, keyed as haij_get_email_layout shows a block's content; on update merged, null removes a key."},
+				"body_html":       {"type": "string", "description": "A Text block's copy, sanitised as the email is."},
+				"style":           {"type": "object", "description": "The block's own style; on update merged, null removes a key."},
+				"idempotency_key": {"type": "string", "maxLength": 255, "description": "Optional; a repeat with the same key returns the first block."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_update_email_layout_block",
+		Title:       "Update or move block of the company email layout",
+		Annotations: Annotations{Title: "Update or move block of the company email layout", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Changes or moves a block of the company email layout, as haij_update_template_block does a template's: content and style merge into its copy in locale (null removes a key), body_html replaces a Text block's copy, position moves it among its siblings, and parent_block_id / column_index move it into one of the layout's Columns or Dynamic content blocks or out to its zone (parent_block_id null). The change is in every email sent in the layout from its next send or preview.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["block_id"],
+			"properties": {
+				"block_id":        {"type": "string", "description": "Block uuid, from haij_get_email_layout's blocks."},
+				"parent_block_id": {"type": ["string", "null"], "minLength": 1, "description": "Move it inside this Columns or Dynamic content block; null moves it out to its zone's top level."},
+				"column_index":    {"type": "integer", "minimum": 0},
+				"position":        {"type": "integer", "minimum": 0, "description": "Place among its siblings, from 0; omitted, last."},
+				"locale":          {"type": "string", "description": "One of the layout's languages (en, sv and de for a layout haij made); default its main language."},
+				"content":         {"type": "object", "description": "The block's settings and copy, keyed as haij_get_email_layout shows a block's content; on update merged, null removes a key."},
+				"body_html":       {"type": "string", "description": "A Text block's copy, sanitised as the email is."},
+				"style":           {"type": "object", "description": "The block's own style; on update merged, null removes a key."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_remove_email_layout_block",
+		Title:       "Remove block from the company email layout",
+		Annotations: Annotations{Title: "Remove block from the company email layout", DestructiveHint: true, OpenWorldHint: true},
+		Description: "Deletes a block of the company email layout, with the blocks inside it when it is a Columns or Dynamic content block. It leaves every email sent in the layout from its next send or preview. A second call answers not_found.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["block_id"],
+			"properties": {
+				"block_id": {"type": "string", "description": "Block uuid, from haij_get_email_layout's blocks."}
+			},
 			"additionalProperties": false
 		}`),
 	},

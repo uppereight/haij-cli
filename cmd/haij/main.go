@@ -472,7 +472,7 @@ Top-level commands:
   workflows    Manage and run workflows
   webhooks     Manage outbound webhooks (list/get/create/update/destroy/test/deliveries/retry)
   templates    Email templates (list/get/preview/create/update/blocks/locales)
-  layout       The company email layout (get)
+  layout       The company email layout (get/create/update/blocks)
   brand        The workspace brand (get)
   contacts     List, count, upsert, update and tag contacts; grant or withdraw email consent
   search       Search forms, entries and workflows

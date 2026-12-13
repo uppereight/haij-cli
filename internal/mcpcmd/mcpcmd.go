@@ -246,6 +246,16 @@ func newToolCallHandler(c *client.Client) mcpserve.ToolCallHandler {
 			return handleEnableConsent(ctx, c, args)
 		case "haij_add_ga4_tag":
 			return handleAddGA4Tag(ctx, c, args)
+		case "haij_create_email_layout":
+			return handleCreateEmailLayout(ctx, c, args)
+		case "haij_update_email_layout":
+			return handleUpdateEmailLayout(ctx, c, args)
+		case "haij_add_email_layout_block":
+			return handleAddEmailLayoutBlock(ctx, c, args)
+		case "haij_update_email_layout_block":
+			return handleUpdateEmailLayoutBlock(ctx, c, args)
+		case "haij_remove_email_layout_block":
+			return handleRemoveEmailLayoutBlock(ctx, c, args)
 		case "haij_get_env":
 			return handleGetEnv(ctx, c)
 		case "haij_get_brand":

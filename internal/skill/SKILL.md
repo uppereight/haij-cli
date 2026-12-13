@@ -524,6 +524,9 @@ haij templates blocks add <id> --zone body --type button --position 2 \
 haij templates blocks add <id> --zone body --type text --body-html '<p>Hi {{contact.first_name|there}}</p>'
 haij templates blocks update <id> <block_id> --locale sv --content '{"label":"Handla nu"}'
 haij templates blocks move <id> <block_id> --position 0
+# Inside a Columns block's second column (it takes the Columns block's zone)
+haij templates blocks add <id> --parent-block-id <columns_id> --column-index 1 --type text --body-html '<p>Right</p>'
+haij templates blocks move <id> <block_id> --top-level    # back out to its zone, last
 haij templates blocks remove <id> <block_id>    # with any blocks inside it
 haij templates locales add <id> de --json        # copies the main language into de
 ```
@@ -545,20 +548,33 @@ each), and a refusal changes nothing. Over MCP the same edits are
   (it then follows the workspace brand), and a `design` read with `get` can be
   sent back whole; an unknown key or a value out of range is refused with its
   path, e.g. `design.zones.body.background_color`.
-- `blocks add` puts a top-level block in `--zone` (`header`, `body`,
-  `footer`), last or at `--position` (0 is first; past the end, last). Its
-  `--type` is one of `text`, `heading`, `button`, `image`, `divider`,
-  `spacer`, `columns`, `merge_field`, `social_links`, `form_cta`, `rating`,
-  `dynamic_content` (Rating and Dynamic content need a plan that includes
-  them: 403). A block inside Columns or Dynamic content, and an uploaded
-  image, are made in haij; over the API an Image takes `content.src` or
-  `content.source: "company_logo"`. Two identical adds make two blocks: pass
-  the same `--idempotency-key` to make a retry safe.
+- `blocks add` puts a block in `--zone` (`header`, `body`, `footer`), last or
+  at `--position` (0 is first; past the end, last). Its `--type` is one of
+  `text`, `heading`, `button`, `image`, `divider`, `spacer`, `columns`,
+  `merge_field`, `social_links`, `form_cta`, `rating`, `dynamic_content`
+  (Rating and Dynamic content need a plan that includes them: 403). An
+  uploaded image is added in haij; over the API an Image takes `content.src`
+  or `content.source: "company_logo"`. Two identical adds make two blocks:
+  pass the same `--idempotency-key` to make a retry safe.
+- **Inside another block.** `--parent-block-id <id>` puts a block inside a
+  Columns or Dynamic content block of the same template, and
+  `--column-index N` says where: a Columns block's column (from 0, below its
+  `content.column_count`) or a Dynamic content block's variant (its place in
+  `variants`, Otherwise last); default 0. It takes that block's zone, so
+  `--zone` may be left out. Only `heading`, `text`, `image`, `button`,
+  `divider`, `spacer` and `merge_field` go inside one. `--position` then
+  counts among the blocks in that column. A wrong parent, column or zone is
+  `validation_failed` with `error.details.parent_block_id`, `column_index` or
+  `zone`. `get` lists a nested block under its parent, by column.
 - `blocks update` merges `--content` and `--style` into the block's copy in
   `--locale` (`null` removes a key); `--body-html` replaces a Text block's
   copy. A language with no copy of its own starts from its main language's,
-  so translating one key keeps the block's link. Zone and type never change:
-  remove the block and add another. `blocks move` is `--position` alone.
+  so translating one key keeps the block's link. `--parent-block-id` and
+  `--column-index` move it into another block, `--top-level` out to its
+  zone's top level; without `--position` it goes last there. Otherwise zone
+  and type never change: remove the block and add another. `blocks move`
+  takes only those (`--position`, `--parent-block-id`, `--column-index`,
+  `--top-level`).
 - Content values are text: a number or `true`/`false` is stored as text, and
   an object or a list is refused, except a Social links block's `links`. A
   Text block's copy is `--body-html` (sanitised as the email is), never
@@ -582,14 +598,42 @@ each), and a refusal changes nothing. Over MCP the same edits are
 ```bash
 haij layout get --json   # {id, design, blocks, created_at, updated_at}
 haij brand get --json    # {core, plugins, logo_url}
+haij layout create --json                                   # makes it if there is none
+haij layout update --design '{"accent_color":"#0f766e","zones":{"footer":{"padding_top":24}}}'
+haij layout blocks add --zone footer --type text --body-html '<p>{{company.name}} · Storgatan 1</p>'
+haij layout blocks update <block_id> --locale sv --body-html '<p>…</p>'
+haij layout blocks move <block_id> --position 0
+haij layout blocks remove <block_id>
 ```
 
 `layout get` shows the company email layout: its `design` (the one sent for
 every template that uses the layout) and its `blocks`, the header and footer,
-shaped as a template's blocks with a `zone`. A workspace has at most one. While
-it has none the command exits 5 with `not_found`: the read never makes one; the
-app does when its email builder first opens the layout
-(`haij env pull --json` → `data.email_layout_exists`).
+shaped as a template's blocks with a `zone` (the text lists each block's id).
+A workspace has at most one. While it has none the command exits 5 with
+`not_found`: the read never makes one (`haij env pull --json` →
+`data.email_layout_exists`).
+
+- `layout create` makes it as haij's email builder does on first open: the
+  workspace logo (or its name as a heading) in the header, its name in the
+  footer, a design that follows the brand. A layout that exists is answered
+  unchanged ("nothing changed"). From then on each template whose
+  `use_company_layout` is true is sent in it; a template made before then
+  reads false: `templates update <id> --use-company-layout true`.
+- `layout update --design` is merged as `templates update --design` is (a key
+  replaces, `null` removes, a `design` read with `get` can be sent back
+  whole), but the layout's design is narrower: its `zones` are `header` and
+  `footer`, `template_style` stays `styled`, and `tracking` is each
+  template's own; changing those is `validation_failed`, every reason at once.
+- `layout blocks add|update|move|remove` work as `templates blocks` does,
+  without a template id: header and footer only (a `body` block is refused),
+  `--parent-block-id` and `--column-index` inside the layout's own Columns and
+  Dynamic content blocks, and `--locale` one of the layout's languages (`en`,
+  `sv` and `de` for a layout haij made; another is added in haij).
+- Every change reaches every email sent in the layout from its next send or
+  preview, campaigns already scheduled included; nothing asks first. Over MCP:
+  `haij_create_email_layout`, `haij_update_email_layout`,
+  `haij_add_email_layout_block`, `haij_update_email_layout_block`,
+  `haij_remove_email_layout_block`.
 
 `brand get` shows the workspace brand exactly as the SDK manifest serves it:
 `core` holds the design tokens that are set (`accent`, `text_on_accent`,

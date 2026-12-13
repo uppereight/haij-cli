@@ -1395,19 +1395,52 @@ type EmailTemplateBlock struct {
 	Style         map[string]any    `json:"style"`
 }
 
-// EmailTemplateBlockInput is a block create or update (haij#2582). Zone
-// and BlockType are for create only (they never change). Content and
+// EmailTemplateBlockInput is a block create or update (haij#2582), for a
+// template's blocks and the company layout's alike. Zone and BlockType
+// are for create only (they never change; a block put inside another
+// takes that block's zone, so Zone may be left out then). Content and
 // Style merge into the block's copy in Locale (a nil value removes a
 // key); BodyHTML replaces a Text block's copy in Locale; Position is a
-// place among the block's siblings, from 0.
+// place among the block's siblings, from 0. ParentBlockID puts the block
+// inside a Columns or Dynamic content block, in ColumnIndex (a column
+// from 0, or a variant's place; default 0); TopLevel (update only) sends
+// parent_block_id null, which moves it out to its zone (haij#2773).
 type EmailTemplateBlockInput struct {
-	Zone      string         `json:"zone,omitempty"`
-	BlockType string         `json:"block_type,omitempty"`
-	Position  *int           `json:"position,omitempty"`
-	Locale    string         `json:"locale,omitempty"`
-	Content   map[string]any `json:"content,omitempty"`
-	BodyHTML  *string        `json:"body_html,omitempty"`
-	Style     map[string]any `json:"style,omitempty"`
+	Zone          string         `json:"zone,omitempty"`
+	BlockType     string         `json:"block_type,omitempty"`
+	Position      *int           `json:"position,omitempty"`
+	Locale        string         `json:"locale,omitempty"`
+	Content       map[string]any `json:"content,omitempty"`
+	BodyHTML      *string        `json:"body_html,omitempty"`
+	Style         map[string]any `json:"style,omitempty"`
+	ParentBlockID *string        `json:"-"`
+	TopLevel      bool           `json:"-"`
+	ColumnIndex   *int           `json:"column_index,omitempty"`
+}
+
+// MarshalJSON writes parent_block_id as the id, as null with TopLevel,
+// or not at all.
+func (in EmailTemplateBlockInput) MarshalJSON() ([]byte, error) {
+	type plain EmailTemplateBlockInput
+	b, err := json.Marshal(plain(in))
+	if err != nil || (in.ParentBlockID == nil && !in.TopLevel) {
+		return b, err
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	m["parent_block_id"] = json.RawMessage("null")
+	if in.ParentBlockID != nil {
+		m["parent_block_id"], _ = json.Marshal(*in.ParentBlockID)
+	}
+	return json.Marshal(m)
+}
+
+// Moves reports whether the input moves the block: a position, a parent,
+// the top level or a column.
+func (in EmailTemplateBlockInput) Moves() bool {
+	return in.Position != nil || in.ParentBlockID != nil || in.TopLevel || in.ColumnIndex != nil
 }
 
 // UpdateEmailTemplate changes a draft template (haij#2582): 200 with the
@@ -1426,8 +1459,8 @@ func (c *Client) UpdateEmailTemplate(ctx context.Context, id string, in EmailTem
 	return &wrap.Data, nil
 }
 
-// CreateEmailTemplateBlock adds a top-level block to a draft template's
-// zone (201). The key is the caller's own (--idempotency-key) or empty:
+// CreateEmailTemplateBlock adds a block to a draft template's zone, or
+// inside one of its Columns or Dynamic content blocks (201). The key is the caller's own (--idempotency-key) or empty:
 // two identical blocks are a reasonable request, so none is derived.
 func (c *Client) CreateEmailTemplateBlock(ctx context.Context, templateID string, in EmailTemplateBlockInput, idempotencyKey string) (*EmailTemplateBlock, error) {
 	expectFresh(ctx, http.StatusCreated)
@@ -2059,6 +2092,68 @@ type EmailLayout struct {
 	Blocks    []map[string]any `json:"blocks"`
 	CreatedAt string           `json:"created_at,omitempty"`
 	UpdatedAt string           `json:"updated_at,omitempty"`
+}
+
+// CreateEmailLayout makes the company email layout as the app's email
+// builder does on first open (haij#2774): the workspace logo or name in
+// the header, its name in the footer, a design that follows the brand.
+// made is true on 201, false on 200 (the workspace had one; unchanged).
+func (c *Client) CreateEmailLayout(ctx context.Context, idempotencyKey string) (l *EmailLayout, made bool, err error) {
+	var wrap struct {
+		Data EmailLayout `json:"data"`
+	}
+	status, err := c.doStatus(ctx, "POST", "/api/v1/email_layout", nil, nil, idempotencyKey, &wrap)
+	if err != nil {
+		return nil, false, err
+	}
+	return &wrap.Data, status == http.StatusCreated, nil
+}
+
+// UpdateEmailLayout merges design into the layout's design: a key sent
+// replaces the stored one, null removes it. Its zones are header and
+// footer only, template_style stays styled and tracking is each
+// template's own (422 otherwise). 404 while the workspace has none. The
+// change reaches every email sent in the layout from its next send.
+func (c *Client) UpdateEmailLayout(ctx context.Context, design map[string]any) (*EmailLayout, error) {
+	var wrap struct {
+		Data EmailLayout `json:"data"`
+	}
+	body := map[string]any{"email_layout": map[string]any{"design": design}}
+	if err := c.do(ctx, "PATCH", "/api/v1/email_layout", nil, body, "", &wrap); err != nil {
+		return nil, err
+	}
+	return &wrap.Data, nil
+}
+
+// CreateEmailLayoutBlock adds a block to the layout's header or footer,
+// with the rules and answers of CreateEmailTemplateBlock; a body block is
+// 422. Locale is one of the layout's languages.
+func (c *Client) CreateEmailLayoutBlock(ctx context.Context, in EmailTemplateBlockInput, idempotencyKey string) (*EmailTemplateBlock, error) {
+	expectFresh(ctx, http.StatusCreated)
+	var wrap struct {
+		Data EmailTemplateBlock `json:"data"`
+	}
+	if err := c.do(ctx, "POST", "/api/v1/email_layout/blocks", nil, map[string]any{"block": in}, idempotencyKey, &wrap); err != nil {
+		return nil, err
+	}
+	return &wrap.Data, nil
+}
+
+// UpdateEmailLayoutBlock changes or moves a block of the layout.
+func (c *Client) UpdateEmailLayoutBlock(ctx context.Context, blockID string, in EmailTemplateBlockInput) (*EmailTemplateBlock, error) {
+	var wrap struct {
+		Data EmailTemplateBlock `json:"data"`
+	}
+	if err := c.do(ctx, "PATCH", "/api/v1/email_layout/blocks/"+url.PathEscape(blockID), nil, map[string]any{"block": in}, "", &wrap); err != nil {
+		return nil, err
+	}
+	return &wrap.Data, nil
+}
+
+// DeleteEmailLayoutBlock deletes a block of the layout, with the blocks
+// inside it (204).
+func (c *Client) DeleteEmailLayoutBlock(ctx context.Context, blockID string) error {
+	return c.do(ctx, "DELETE", "/api/v1/email_layout/blocks/"+url.PathEscape(blockID), nil, nil, "", nil)
 }
 
 // GetEmailLayout reads the company email layout. A workspace without one

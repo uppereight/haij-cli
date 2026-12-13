@@ -6,17 +6,21 @@ package templatescmd
 //	                      [--use-company-layout true|false] [--form-id F] [--json]
 //	haij templates blocks add <id> --zone Z --type T [--position N] [--locale L]
 //	                      [--content '<json>'] [--body-html H] [--style '<json>']
+//	                      [--parent-block-id B [--column-index N]]
 //	                      [--idempotency-key K] [--json]
 //	haij templates blocks update <id> <block_id> [--position N] [--locale L]
-//	                      [--content '<json>'] [--body-html H] [--style '<json>'] [--json]
-//	haij templates blocks move <id> <block_id> --position N [--json]
+//	                      [--content '<json>'] [--body-html H] [--style '<json>']
+//	                      [--parent-block-id B] [--column-index N] [--top-level] [--json]
+//	haij templates blocks move <id> <block_id> [--position N] [--parent-block-id B]
+//	                      [--column-index N] [--top-level] [--json]
 //	haij templates blocks remove <id> <block_id> [--json]
 //	haij templates locales add <id> <locale> [--json]
 //
 // Only drafts are edited: a published or archived template and a starter
 // answer 422 invalid_state, and a template the AI is still writing 409
 // generation_in_progress with Retry-After. Publishing, sending, deleting
-// a template and removing a language stay in the app.
+// a template and removing a language stay in the app. The block commands
+// also serve `haij layout blocks` on the company email layout (blockHost).
 //
 // No Idempotency-Key is derived for any of these. The PATCHes, the delete
 // and the language add are state changes, where a replay would report a
@@ -218,93 +222,244 @@ func blockInput(f flags) (client.EmailTemplateBlockInput, error) {
 		v := f.values["--body-html"]
 		in.BodyHTML = &v
 	}
+	// Inside a Columns or Dynamic content block (haij#2773): a blank
+	// --parent-block-id is refused rather than read as the top level,
+	// which --top-level names.
+	if f.has("--parent-block-id") {
+		v := strings.TrimSpace(f.values["--parent-block-id"])
+		if v == "" {
+			return in, fmt.Errorf("--parent-block-id needs the id of a Columns or Dynamic content block; --top-level moves a block out of one")
+		}
+		in.ParentBlockID = &v
+	}
+	if f.has("--column-index") {
+		n, err := strconv.Atoi(strings.TrimSpace(f.values["--column-index"]))
+		if err != nil || n < 0 {
+			return in, fmt.Errorf("--column-index=%q must be a whole number of 0 or more (a column, or a Dynamic content variant's place)", f.values["--column-index"])
+		}
+		in.ColumnIndex = &n
+	}
+	in.TopLevel = f.has("--top-level")
+	switch {
+	case in.TopLevel && in.ParentBlockID != nil:
+		return in, fmt.Errorf("--parent-block-id and --top-level contradict each other: give one")
+	case in.TopLevel && in.ColumnIndex != nil:
+		return in, fmt.Errorf("--column-index has no meaning with --top-level: a top-level block has no column")
+	}
 	return in, nil
 }
 
-func runBlocksAdd(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
-	f := parseFlags(args, "--zone=", "--type=", "--position=", "--locale=", "--content=", "--body-html=", "--style=", "--idempotency-key=")
-	if exit, ok := f.missingValue(stdout, stderr, jsonMode); !ok {
-		return exit
-	}
-	if len(f.pos) == 0 {
-		return usageError("missing_template_id", "haij templates blocks add requires <template_id>", stdout, stderr, jsonMode)
-	}
-	tplID := f.pos[0]
-	in, err := blockInput(f)
-	if err != nil {
-		return usageError("validation_failed", err.Error(), stdout, stderr, jsonMode)
-	}
-	in.Zone, in.BlockType = f.values["--zone"], f.values["--type"]
-	if in.Zone == "" || in.BlockType == "" {
-		return usageError("validation_failed",
-			"haij templates blocks add requires --zone header|body|footer and --type <block type> (text, heading, button, image, …)", stdout, stderr, jsonMode)
-	}
+// blockHost is where blocks live: a draft template (id) or the company
+// email layout (haij#2774). The blocks commands are the same for both;
+// only the routes, the words and the check command differ. The calls are
+// plain functions, not methods, so the catalogue test's walk sees which
+// client methods each command reaches.
+type blockHost struct {
+	layout bool
+	id     string // the template id; empty for the layout
+}
 
-	replay := &cmdutil.Replay{Check: fmt.Sprintf("haij templates get %s", tplID)}
-	b, err := c.CreateEmailTemplateBlock(client.WithResponseInfo(context.Background(), &replay.Info), tplID, in, f.values["--idempotency-key"])
-	if err != nil {
-		return emitError(err, stdout, stderr, jsonMode)
+func (h blockHost) cmd() string {
+	if h.layout {
+		return "haij layout blocks"
 	}
-	summary := fmt.Sprintf("Added %s block %s to template %s (%s, position %d)", b.BlockType, b.ID, tplID, b.Zone, b.Position)
-	return emitBlock(b, tplID, summary, replay, stdout, stderr, jsonMode)
+	return "haij templates blocks"
+}
+
+func (h blockHost) name() string {
+	if h.layout {
+		return "the company email layout"
+	}
+	return "template " + h.id
+}
+
+func (h blockHost) check() envelope.Breadcrumb {
+	if h.layout {
+		return envelope.Breadcrumb{Action: "check the layout", Cmd: "haij layout get"}
+	}
+	return envelope.Breadcrumb{Action: "check the template", Cmd: fmt.Sprintf("haij templates get %s", h.id)}
+}
+
+func createBlock(c *client.Client, h blockHost, ctx context.Context, in client.EmailTemplateBlockInput, key string) (*client.EmailTemplateBlock, error) {
+	if h.layout {
+		return c.CreateEmailLayoutBlock(ctx, in, key)
+	}
+	return c.CreateEmailTemplateBlock(ctx, h.id, in, key)
+}
+
+func updateBlockCall(c *client.Client, h blockHost, ctx context.Context, blockID string, in client.EmailTemplateBlockInput) (*client.EmailTemplateBlock, error) {
+	if h.layout {
+		return c.UpdateEmailLayoutBlock(ctx, blockID, in)
+	}
+	return c.UpdateEmailTemplateBlock(ctx, h.id, blockID, in)
+}
+
+func removeBlockCall(c *client.Client, h blockHost, ctx context.Context, blockID string) error {
+	if h.layout {
+		return c.DeleteEmailLayoutBlock(ctx, blockID)
+	}
+	return c.DeleteEmailTemplateBlock(ctx, h.id, blockID)
+}
+
+// hostArgs takes the host from the positionals: a template's id first,
+// nothing for the layout. ok is false when a template id is missing.
+func hostArgs(layout bool, pos []string) (blockHost, []string, bool) {
+	if layout {
+		return blockHost{layout: true}, pos, true
+	}
+	if len(pos) == 0 {
+		return blockHost{}, nil, false
+	}
+	return blockHost{id: pos[0]}, pos[1:], true
+}
+
+func runBlocksAdd(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	return blocksAdd(c, false, args, stdout, stderr, jsonMode)
 }
 
 func runBlocksUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
-	return updateBlock(c, "update", args, stdout, stderr, jsonMode)
+	return updateBlock(c, false, "update", args, stdout, stderr, jsonMode)
 }
 
 func runBlocksMove(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
-	return updateBlock(c, "move", args, stdout, stderr, jsonMode)
+	return updateBlock(c, false, "move", args, stdout, stderr, jsonMode)
 }
 
-// updateBlock is blocks update and blocks move: move is an update that
-// sends position alone.
-func updateBlock(c *client.Client, verb string, args []string, stdout, stderr io.Writer, jsonMode bool) int {
-	f := parseFlags(args, "--position=", "--locale=", "--content=", "--body-html=", "--style=")
+func runBlocksRemove(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	return removeBlock(c, false, args, stdout, stderr, jsonMode)
+}
+
+// LayoutBlocksAdd, LayoutBlocksUpdate, LayoutBlocksMove and
+// LayoutBlocksRemove are `haij layout blocks …` (haij#2774): the
+// template block commands on the company email layout's header and
+// footer. layoutcmd dispatches to them.
+func LayoutBlocksAdd(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	return blocksAdd(c, true, args, stdout, stderr, jsonMode)
+}
+
+func LayoutBlocksUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	return updateBlock(c, true, "update", args, stdout, stderr, jsonMode)
+}
+
+func LayoutBlocksMove(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	return updateBlock(c, true, "move", args, stdout, stderr, jsonMode)
+}
+
+func LayoutBlocksRemove(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	return removeBlock(c, true, args, stdout, stderr, jsonMode)
+}
+
+func blocksAdd(c *client.Client, layout bool, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	f := parseFlags(args, "--zone=", "--type=", "--position=", "--locale=", "--content=", "--body-html=", "--style=",
+		"--parent-block-id=", "--column-index=", "--idempotency-key=")
 	if exit, ok := f.missingValue(stdout, stderr, jsonMode); !ok {
 		return exit
 	}
-	if len(f.pos) < 2 {
-		return usageError("missing_block_id", fmt.Sprintf("haij templates blocks %s requires <template_id> <block_id>", verb), stdout, stderr, jsonMode)
+	h, _, ok := hostArgs(layout, f.pos)
+	if !ok {
+		return usageError("missing_template_id", "haij templates blocks add requires <template_id>", stdout, stderr, jsonMode)
 	}
-	tplID, blockID := f.pos[0], f.pos[1]
 	in, err := blockInput(f)
 	if err != nil {
 		return usageError("validation_failed", err.Error(), stdout, stderr, jsonMode)
 	}
-	summary := fmt.Sprintf("Updated block %s of template %s", blockID, tplID)
-	if verb == "move" {
-		if in.Position == nil {
-			return usageError("validation_failed", "haij templates blocks move requires --position N (0 is first)", stdout, stderr, jsonMode)
-		}
-		in = client.EmailTemplateBlockInput{Position: in.Position}
-		summary = fmt.Sprintf("Moved block %s of template %s to position %d", blockID, tplID, *in.Position)
-	} else if in.Position == nil && in.Content == nil && in.Style == nil && in.BodyHTML == nil {
-		return usageError("nothing_to_update",
-			"haij templates blocks update needs --content, --body-html, --style or --position", stdout, stderr, jsonMode)
+	if in.TopLevel {
+		return usageError("validation_failed", "--top-level is for update: without --parent-block-id a new block is at its zone's top level", stdout, stderr, jsonMode)
+	}
+	in.Zone, in.BlockType = f.values["--zone"], f.values["--type"]
+	zones := "header|body|footer"
+	if layout {
+		zones = "header|footer"
+	}
+	// A block put inside another takes that block's zone.
+	if (in.Zone == "" && in.ParentBlockID == nil) || in.BlockType == "" {
+		return usageError("validation_failed",
+			fmt.Sprintf("%s add requires --zone %s (or --parent-block-id) and --type <block type> (text, heading, button, image, …)", h.cmd(), zones), stdout, stderr, jsonMode)
 	}
 
-	b, err := c.UpdateEmailTemplateBlock(context.Background(), tplID, blockID, in)
+	replay := &cmdutil.Replay{Check: h.check().Cmd}
+	b, err := createBlock(c, h, client.WithResponseInfo(context.Background(), &replay.Info), in, f.values["--idempotency-key"])
 	if err != nil {
 		return emitError(err, stdout, stderr, jsonMode)
 	}
-	return emitBlock(b, tplID, summary, nil, stdout, stderr, jsonMode)
+	summary := fmt.Sprintf("Added %s block %s to %s (%s, position %d)", b.BlockType, b.ID, h.name(), b.Zone, b.Position)
+	if b.ParentBlockID != nil {
+		summary = fmt.Sprintf("Added %s block %s to %s, inside block %s (position %d)", b.BlockType, b.ID, h.name(), *b.ParentBlockID, b.Position)
+	}
+	return emitBlock(b, h, summary, replay, stdout, stderr, jsonMode)
 }
 
-func runBlocksRemove(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
-	f := parseFlags(args)
-	if len(f.pos) < 2 {
-		return usageError("missing_block_id", "haij templates blocks remove requires <template_id> <block_id>", stdout, stderr, jsonMode)
+// updateBlock is blocks update and blocks move: move sends only where
+// the block goes (--position, --parent-block-id, --column-index,
+// --top-level).
+func updateBlock(c *client.Client, layout bool, verb string, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	f := parseFlags(args, "--position=", "--locale=", "--content=", "--body-html=", "--style=",
+		"--parent-block-id=", "--column-index=")
+	if exit, ok := f.missingValue(stdout, stderr, jsonMode); !ok {
+		return exit
 	}
-	tplID, blockID := f.pos[0], f.pos[1]
-	if err := c.DeleteEmailTemplateBlock(context.Background(), tplID, blockID); err != nil {
+	h, rest, ok := hostArgs(layout, f.pos)
+	if !ok || len(rest) == 0 {
+		usage := fmt.Sprintf("haij templates blocks %s requires <template_id> <block_id>", verb)
+		if layout {
+			usage = fmt.Sprintf("haij layout blocks %s requires <block_id>", verb)
+		}
+		return usageError("missing_block_id", usage, stdout, stderr, jsonMode)
+	}
+	blockID := rest[0]
+	in, err := blockInput(f)
+	if err != nil {
+		return usageError("validation_failed", err.Error(), stdout, stderr, jsonMode)
+	}
+	summary := fmt.Sprintf("Updated block %s of %s", blockID, h.name())
+	if verb == "move" {
+		if !in.Moves() {
+			return usageError("validation_failed", fmt.Sprintf("%s move requires --position N (0 is first), --parent-block-id, --column-index or --top-level", h.cmd()), stdout, stderr, jsonMode)
+		}
+		in = client.EmailTemplateBlockInput{Position: in.Position, ParentBlockID: in.ParentBlockID, TopLevel: in.TopLevel, ColumnIndex: in.ColumnIndex}
+		summary = fmt.Sprintf("Moved block %s of %s", blockID, h.name())
+		switch {
+		case in.ParentBlockID != nil:
+			summary += " into block " + *in.ParentBlockID
+		case in.TopLevel:
+			summary += " out to its zone's top level"
+		}
+		if in.Position != nil {
+			summary += fmt.Sprintf(" to position %d", *in.Position)
+		}
+	} else if !in.Moves() && in.Content == nil && in.Style == nil && in.BodyHTML == nil {
+		return usageError("nothing_to_update",
+			fmt.Sprintf("%s update needs --content, --body-html, --style, --position, --parent-block-id, --column-index or --top-level", h.cmd()), stdout, stderr, jsonMode)
+	}
+
+	b, err := updateBlockCall(c, h, context.Background(), blockID, in)
+	if err != nil {
 		return emitError(err, stdout, stderr, jsonMode)
 	}
-	summary := fmt.Sprintf("Removed block %s from template %s, with any blocks inside it", blockID, tplID)
+	return emitBlock(b, h, summary, nil, stdout, stderr, jsonMode)
+}
+
+func removeBlock(c *client.Client, layout bool, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+	f := parseFlags(args)
+	h, rest, ok := hostArgs(layout, f.pos)
+	if !ok || len(rest) == 0 {
+		usage := "haij templates blocks remove requires <template_id> <block_id>"
+		if layout {
+			usage = "haij layout blocks remove requires <block_id>"
+		}
+		return usageError("missing_block_id", usage, stdout, stderr, jsonMode)
+	}
+	blockID := rest[0]
+	if err := removeBlockCall(c, h, context.Background(), blockID); err != nil {
+		return emitError(err, stdout, stderr, jsonMode)
+	}
+	summary := fmt.Sprintf("Removed block %s from %s, with any blocks inside it", blockID, h.name())
 	if jsonMode {
-		env := envelope.Success(map[string]string{"template_id": tplID, "block_id": blockID}, summary, []envelope.Breadcrumb{
-			{Action: "check the template", Cmd: fmt.Sprintf("haij templates get %s", tplID)},
-		})
+		data := map[string]string{"block_id": blockID}
+		if !layout {
+			data["template_id"] = h.id
+		}
+		env := envelope.Success(data, summary, []envelope.Breadcrumb{h.check()})
 		b, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(b))
 		return 0
@@ -343,12 +498,13 @@ func runLocalesAdd(c *client.Client, args []string, stdout, stderr io.Writer, js
 }
 
 // emitBlock writes one block written by blocks add, update or move.
-func emitBlock(b *client.EmailTemplateBlock, tplID, summary string, replay *cmdutil.Replay, stdout, stderr io.Writer, jsonMode bool) int {
+func emitBlock(b *client.EmailTemplateBlock, h blockHost, summary string, replay *cmdutil.Replay, stdout, stderr io.Writer, jsonMode bool) int {
 	if jsonMode {
-		env := envelope.Success(b, summary, []envelope.Breadcrumb{
-			{Action: "check the template", Cmd: fmt.Sprintf("haij templates get %s", tplID)},
-			{Action: "preview", Cmd: fmt.Sprintf("haij templates preview %s", tplID)},
-		})
+		crumbs := []envelope.Breadcrumb{h.check()}
+		if !h.layout {
+			crumbs = append(crumbs, envelope.Breadcrumb{Action: "preview", Cmd: fmt.Sprintf("haij templates preview %s", h.id)})
+		}
+		env := envelope.Success(b, summary, crumbs)
 		replay.Mark(&env)
 		out, _ := envelope.Render(env)
 		fmt.Fprintln(stdout, string(out))
@@ -392,10 +548,11 @@ func compactJSON(m map[string]any) string {
 	return safe(string(b))
 }
 
-// blockRows renders a template's blocks for `get` and the edit commands:
+// BlockRows renders a template's blocks for `get` and the edit commands,
+// and the company layout's for `haij layout get`:
 // one line each, by zone (header, body, footer) and position, a nested
 // block under its parent by column, so a person can find the id to edit.
-func blockRows(blocks []map[string]any) []string {
+func BlockRows(blocks []map[string]any) []string {
 	zoneRank := map[string]int{"header": 0, "body": 1, "footer": 2}
 	num := func(v any) int {
 		if f, ok := v.(float64); ok {

@@ -142,7 +142,53 @@ func blockArgs(args map[string]any) (client.EmailTemplateBlockInput, error) {
 	if v, ok := args["body_html"].(string); ok {
 		in.BodyHTML = &v
 	}
+	// parent_block_id: an id puts the block inside a Columns or Dynamic
+	// content block, null moves it out to its zone (haij#2773).
+	if raw, ok := args["parent_block_id"]; ok {
+		switch p := raw.(type) {
+		case nil:
+			in.TopLevel = true
+		case string:
+			if strings.TrimSpace(p) == "" {
+				return in, &codedError{code: "validation_failed", status: 422, message: "parent_block_id must be the id of a Columns or Dynamic content block, or null for the zone's top level"}
+			}
+			in.ParentBlockID = &p
+		default:
+			return in, &codedError{code: "validation_failed", status: 422, message: "parent_block_id must be a string or null"}
+		}
+	}
+	if raw, ok := args["column_index"]; ok && raw != nil {
+		f, ok := raw.(float64)
+		if !ok || f < 0 || f != math.Trunc(f) {
+			return in, &codedError{code: "validation_failed", status: 422, message: fmt.Sprintf("column_index must be a whole number of 0 or more, got %v", raw)}
+		}
+		n := int(f)
+		in.ColumnIndex = &n
+	}
 	return in, nil
+}
+
+// addBlockArgs reads a new block's zone and type. A block put inside
+// another takes that block's zone, so zone may be left out then; null
+// for parent_block_id is the zone's top level, the default.
+func addBlockArgs(args map[string]any, in *client.EmailTemplateBlockInput) error {
+	in.TopLevel = false
+	in.Zone, _ = args["zone"].(string)
+	if in.Zone == "" && in.ParentBlockID == nil {
+		return requiredArg("zone")
+	}
+	var err error
+	in.BlockType, err = stringArg(args, "block_type")
+	return err
+}
+
+// updateBlockArgs refuses an update with nothing to change.
+func updateBlockArgs(in client.EmailTemplateBlockInput) error {
+	if !in.Moves() && in.Content == nil && in.Style == nil && in.BodyHTML == nil {
+		return &codedError{code: "validation_failed", status: 422,
+			message: "nothing to update: give content, body_html, style, position, parent_block_id or column_index"}
+	}
+	return nil
 }
 
 func handleAddTemplateBlock(ctx context.Context, c *client.Client, args map[string]any) (any, error) {
@@ -154,10 +200,7 @@ func handleAddTemplateBlock(ctx context.Context, c *client.Client, args map[stri
 	if err != nil {
 		return nil, err
 	}
-	if in.Zone, err = stringArg(args, "zone"); err != nil {
-		return nil, err
-	}
-	if in.BlockType, err = stringArg(args, "block_type"); err != nil {
+	if err := addBlockArgs(args, &in); err != nil {
 		return nil, err
 	}
 	key, _ := args["idempotency_key"].(string)
@@ -182,9 +225,8 @@ func handleUpdateTemplateBlock(ctx context.Context, c *client.Client, args map[s
 	if err != nil {
 		return nil, err
 	}
-	if in.Position == nil && in.Content == nil && in.Style == nil && in.BodyHTML == nil {
-		return nil, &codedError{code: "validation_failed", status: 422,
-			message: "nothing to update: give content, body_html, style or position"}
+	if err := updateBlockArgs(in); err != nil {
+		return nil, err
 	}
 	b, err := c.UpdateEmailTemplateBlock(ctx, tplID, blockID, in)
 	if err != nil {

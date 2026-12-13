@@ -125,6 +125,27 @@ haij env pull --json > .env.haij.json
 - `email_layout_exists`: whether the company email layout exists (see
   `layout` below).
 
+And what a site that embeds haij needs (`env pull` prints them under "Site
+setup" and "Tags"):
+
+- `company_key`: the loader script's `data-company-key`. It is public, not a
+  secret: `haij env pull --json | jq -r '.data.company_key'`.
+- `allowed_domains`: the sites forms may be framed on, e.g.
+  `["shop.acme.com"]`. A form framed on any other site shows blank; an empty
+  list means no outside site can frame them.
+- `consent`: `{installed, enabled}`, the Consent app that shows the cookie
+  banner. While `enabled` is false the site shows no banner, so a visitor
+  cannot consent and a tag that waits for consent (Google Analytics) never
+  fires; `env pull` says so in a `note:` line, and `--json` in the summary.
+- `tags`: `[{kind, measurement_id, category, source}]`, the tracking tags the
+  site loads (a disabled one is left out). `measurement_id` is the GA4 ID of a
+  `ga4` tag, `null` for any other kind; `source` is `tenant` for a tag set up
+  on the Tracking page, else the key of the app that adds it.
+
+These four are read-only: add a domain, switch the banner on or set a GA4 tag
+in haij. A haij older than these fields sends none of them (`null` in
+`--json`, "not reported" in the text).
+
 ### `forms` — manage forms
 
 ```bash
@@ -196,9 +217,8 @@ Every form's `embed_token` (in `forms get`, `forms list`, `forms publish` and
 you embed the form on a site: `haij forms get <form_id> --json | jq -r
 '.data.embed_token'`. It is not a secret. A published form's `widget_url` is its
 public link, `https://…/w/<embed token>`; it is null for a draft or an archived
-form. The loader's
-`data-company-key` is not available over the API yet: copy it from the embed
-snippet in haij.
+form. The loader's `data-company-key` is `company_key` in `haij env pull`;
+`allowed_domains` there lists the sites a form may be framed on.
 
 #### `forms fields` — build a form's fields
 

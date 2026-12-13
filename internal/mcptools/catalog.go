@@ -653,7 +653,7 @@ var tools = []Tool{
 		Name:        "haij_get_env",
 		Title:       "Get workspace configuration",
 		Annotations: Annotations{Title: "Get workspace configuration", ReadOnlyHint: true, IdempotentHint: true},
-		Description: "Returns the workspace's developer configuration, with no secret in it: plan, API keys (label and prefix only), webhooks (no signing secret), installed plugins, the sending domain and whether campaigns can be sent, Reviews, and email_layout_exists. Same data as haij env pull.",
+		Description: "Returns the workspace's developer configuration, with no secret in it: plan, API keys (label and prefix only), webhooks (no signing secret), installed plugins, the sending domain and whether campaigns can be sent, Reviews, email_layout_exists, and what a site that embeds haij needs: company_key (the loader script's data-company-key, not a secret), allowed_domains (the sites forms may be framed on; empty, no outside site can frame them, and a form framed elsewhere shows blank), consent {installed, enabled} (the cookie banner; while it is not enabled a visitor cannot consent, so a tag that waits for consent never fires) and tags [{kind, measurement_id (GA4 only, else null), category, source}], the tracking tags the site loads. These four are read-only here: change them in haij. Same data as haij env pull.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"properties": {},

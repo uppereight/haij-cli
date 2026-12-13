@@ -1779,6 +1779,34 @@ type Env struct {
 	SendingDomain     *EnvSendingDomain `json:"sending_domain"`
 	Reviews           *EnvReviews       `json:"reviews"`
 	EmailLayoutExists bool              `json:"email_layout_exists"`
+	// The site setup (haij#2569, #24). CompanyKey is the loader's
+	// data-company-key, public by design; AllowedDomains the sites forms
+	// may be framed on (empty: none outside haij); Consent the cookie
+	// banner app; Tags the tracking tags the site loads. A server older
+	// than haij#2569 sends none of them, and --json then shows null,
+	// which an empty list never is.
+	CompanyKey     *string     `json:"company_key"`
+	AllowedDomains []string    `json:"allowed_domains"`
+	Consent        *EnvConsent `json:"consent"`
+	Tags           []EnvTag    `json:"tags"`
+}
+
+// EnvConsent is the Consent app: Installed whether it is installed at
+// all, Enabled whether it is switched on, so the site shows its banner.
+type EnvConsent struct {
+	Installed bool `json:"installed"`
+	Enabled   bool `json:"enabled"`
+}
+
+// EnvTag is one tracking tag the site loads; a disabled one is not
+// listed. MeasurementID is the GA4 ID of a ga4 tag, nil for any other
+// kind; Source is "tenant" for a tag set up on the Tracking page, else
+// the key of the app that adds it.
+type EnvTag struct {
+	Kind          string  `json:"kind"`
+	MeasurementID *string `json:"measurement_id"`
+	Category      string  `json:"category"`
+	Source        string  `json:"source"`
 }
 
 // EnvPull fetches the sanitized tenant config snapshot — the network

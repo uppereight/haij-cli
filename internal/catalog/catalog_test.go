@@ -474,6 +474,7 @@ var effectStops = map[string]bool{
 	"contactscmd.Run":  true,
 	"apikeyscmd.Run":   true,
 	"envcmd.Run":       true,
+	"authcmd.Run":      true,
 	"layoutcmd.Run":    true,
 	"triggercmd.Run":   true,
 	"mcpcmd.RunServe":  true,

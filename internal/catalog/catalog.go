@@ -150,8 +150,8 @@ var catalog = []Command{
 			jsonFlag,
 		},
 		Hidden:  []string{"--skip-entitlements"},
-		Summary: "Sign in with an API key (--api-key); writes ~/.config/haij/config.json. Browser sign-in (OAuth device flow) waits for haij#1013.",
-		Effect:  EffectLocal,
+		Summary: "Sign in and write a profile to ~/.config/haij/config.json: without --api-key through the browser (a code, haij's sign-in page, which asks for the workspace); with --api-key haij_xxxx by a key made in haij. A server without browser sign-in needs --api-key (exit 2, missing_api_key). Signing in again to a profile revokes the key it held. One profile per workspace: --profile <slug>.",
+		Effect:  EffectWrite,
 	},
 	{
 		Name:       "haij auth whoami",
@@ -170,8 +170,8 @@ var catalog = []Command{
 	{
 		Name:       "haij auth logout",
 		Flags:      []Flag{profileFlag, jsonFlag},
-		Summary:    "Clear the active profile's token (preserves the rest of the config).",
-		Effect:     EffectLocal,
+		Summary:    "Revoke the active profile's key on the server when browser sign-in made it, then clear the token (the rest of the config stays). A pasted API key stays active, and the answer says how to revoke it; data.server is revoked, not_a_login_key, unknown_key, not_offered or failed.",
+		Effect:     EffectDelete,
 		Idempotent: true,
 	},
 

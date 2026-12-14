@@ -78,12 +78,13 @@ have not run before.
 ### `auth` — sign in and inspect the active profile
 
 ```bash
-# Paste an API key from app.haij.eu/c/<slug>/api_keys
-haij auth login --api-key haij_xxx --profile prod
+# Browser sign-in: shows a code, opens haij's sign-in page, waits while a
+# person approves there (the page asks which workspace). One profile per
+# workspace: name it after the workspace.
+haij auth login --profile acme
 
-# Without --api-key the CLI tries browser sign-in (OAuth device flow),
-# which haij does not offer yet (uppereight/haij#1013): it exits 2 with
-# missing_api_key. Use an API key.
+# Or paste an API key from app.haij.eu/c/<slug>/api_keys
+haij auth login --api-key haij_xxx --profile prod
 
 # Inspect the active profile (with HAIJ_API_KEY: source "HAIJ_API_KEY",
 # and the tenant comes from the server)
@@ -93,9 +94,18 @@ haij auth whoami --json
 # (data.reason: plan_entitled, admin_granted or plan_not_entitled)
 haij auth entitlements --json
 
-# Drop the active profile's token (config preserved)
+# Revoke the active profile's key on the server, then drop it locally
 haij auth logout
 ```
+
+Browser sign-in needs a person at the browser: an agent without one uses an
+API key (`--api-key`, or `HAIJ_API_KEY`). A server that does not offer browser
+sign-in answers it with exit 2, `missing_api_key` ("this server does not
+offer browser sign-in; use --api-key"). The key a browser sign-in makes is
+the profile's: `auth logout` revokes it on the server (`data.server`:
+`revoked`), and signing in again to the same profile revokes the key it held
+(`data.previous_key`). A pasted API key is never revoked from the CLI
+(`data.server`: `not_a_login_key`): the answer says how to revoke it in haij.
 
 ### `link` — bind a project directory to a profile
 

@@ -2168,6 +2168,16 @@ func (c *Client) GetEmailLayout(ctx context.Context) (*EmailLayout, error) {
 	return &wrap.Data, nil
 }
 
+// RevokeLoginKey revokes the client's own key on the server (DELETE
+// /oauth/device/token with the key as Bearer, RFC 7009). haij revokes
+// only a key that a browser sign-in made: 204. A key pasted from Settings
+// answers 400 unsupported_token_type and keeps working; an unknown or
+// revoked key 401; a server without browser sign-in 404. The caller reads
+// the status from the *APIError.
+func (c *Client) RevokeLoginKey(ctx context.Context) error {
+	return c.do(ctx, "DELETE", "/oauth/device/token", nil, nil, "", nil)
+}
+
 // Whoami fetches the active profile's identity from `/api/v1/whoami`.
 func (c *Client) Whoami(ctx context.Context) (*Whoami, error) {
 	var wrap struct {

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,9 +28,10 @@ import (
 // DefaultClientFactory.
 type ClientFactory func(baseURL, token string) *client.Client
 
-// DefaultClientFactory builds a stock client.Client.
+// DefaultClientFactory builds a stock client.Client that names the
+// program and its version in its User-Agent.
 func DefaultClientFactory(baseURL, token string) *client.Client {
-	return client.New(client.Config{BaseURL: baseURL, Token: token})
+	return client.New(client.Config{BaseURL: baseURL, Token: token, UserAgent: userAgent()})
 }
 
 // loginFactory is swappable so tests can inject an httptest server.
@@ -183,6 +185,17 @@ func runLogout(args []string, globalProfileFlag string, jsonMode bool, stdout, s
 		), stdout, stderr, jsonMode, 1)
 	}
 
+	// Revoke the key on the server first (#97): a key browser sign-in
+	// made is revoked; any other answer leaves it to the person, and the
+	// token is cleared locally all the same.
+	data := map[string]any{"profile": name, "logged_out": true}
+	summary := fmt.Sprintf("Cleared token for profile %q", name)
+	if p.Token != "" {
+		outcome := revokeToken(p.BaseURL, p.Token)
+		data["revoked"] = outcome == revokeDone
+		data["server"] = string(outcome)
+		summary += "; " + outcome.describe("the key")
+	}
 	p.Token = ""
 	if p.Entitlements != nil {
 		p.Entitlements = nil
@@ -191,11 +204,9 @@ func runLogout(args []string, globalProfileFlag string, jsonMode bool, stdout, s
 		return emit(envelope.Failure("config_write_failed", err.Error(), nil), stdout, stderr, jsonMode, 1)
 	}
 
-	env := envelope.Success(
-		map[string]any{"profile": name, "logged_out": true},
-		fmt.Sprintf("Cleared token for profile %q", name),
+	env := envelope.Success(data, summary,
 		[]envelope.Breadcrumb{
-			{Action: "log back in", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key <key>", name)},
+			{Action: "log back in", Cmd: fmt.Sprintf("haij auth login --profile %s", name)},
 		},
 	)
 	return emit(env, stdout, stderr, jsonMode, 0)
@@ -403,21 +414,27 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 		profileName = "default"
 	}
 
+	// fromBrowser marks a key browser sign-in just made. Should the login
+	// stop before the profile holds it, the key is revoked rather than
+	// left working with no profile to log it out (#97).
+	fromBrowser, saved := false, false
 	if apiKey == "" {
-		// Default flow — OAuth 2.1 RFC 8628 device-code. Falls
-		// back to the missing_api_key error envelope on a 404 from
-		// /oauth/device/code. haij has no device flow yet: its routes
-		// were removed (haij#989) until the grant is built
-		// (haij#1013), so today every server answers 404 here and an
-		// API key is the only way in. Spec 30 test #62.
+		// Default flow: browser sign-in, the RFC 8628 device-code grant.
+		// A server that does not offer it answers 404 on
+		// /oauth/device/code: then an API key is the way in. Spec 30
+		// test #62.
 		token, err := runDeviceFlow(baseURL, stdout, stderr, jsonMode)
 		if err != nil {
 			if errors.Is(err, errDeviceFlowDisabled) {
-				return emit(envelope.Failure(
+				env := envelope.Failure(
 					"missing_api_key",
-					"browser sign-in is not available on this server yet — re-run with `--api-key haij_xxxx` (create a key in haij under Settings → API keys)",
-					map[string]string{"tracking": "uppereight/haij#1013"},
-				), stdout, stderr, jsonMode, 2)
+					"this server does not offer browser sign-in; use --api-key haij_xxxx (create a key in haij under Settings → API keys)",
+					map[string]string{"base_url": baseURL},
+				)
+				env.Breadcrumbs = []envelope.Breadcrumb{
+					{Action: "sign in with an API key", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key haij_xxxx", profileName)},
+				}
+				return emit(env, stdout, stderr, jsonMode, 2)
 			}
 			env := envelope.Failure("device_flow_failed", err.Error(), nil)
 			env.Breadcrumbs = []envelope.Breadcrumb{
@@ -425,7 +442,12 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 			}
 			return emit(env, stdout, stderr, jsonMode, 1)
 		}
-		apiKey = token
+		apiKey, fromBrowser = token, true
+		defer func() {
+			if !saved {
+				revokeToken(baseURL, apiKey)
+			}
+		}()
 	}
 
 	c := loginFactory(baseURL, apiKey)
@@ -492,6 +514,14 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 		cfg.Profiles = map[string]*profile.Profile{}
 	}
 
+	// A profile holds one key: the one it held is revoked once the new
+	// one is saved in its place, so a second login does not leave the
+	// first key working (#97). The same key given again is kept.
+	var old *profile.Profile
+	if o := cfg.Profiles[profileName]; o != nil && o.Token != "" && o.Token != apiKey {
+		old = o
+	}
+
 	cfg.Profiles[profileName] = &profile.Profile{
 		BaseURL:      whoami.BaseURL,
 		Token:        apiKey,
@@ -512,17 +542,36 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 	if err := profile.Save(cfg); err != nil {
 		return emit(envelope.Failure("config_write_failed", err.Error(), nil), stdout, stderr, jsonMode, 1)
 	}
+	saved = true
 
+	data := map[string]any{}
+	var previous string
+	if old != nil {
+		oldBase := old.BaseURL
+		if oldBase == "" {
+			oldBase = baseURL
+		}
+		outcome := revokeToken(oldBase, old.Token)
+		data["previous_key"] = string(outcome)
+		previous = "; " + outcome.describe("the profile's previous key")
+		if old.CompanySlug != "" && old.CompanySlug != whoami.CompanySlug {
+			previous += fmt.Sprintf(". The profile was workspace %s before; keep one profile per workspace with --profile <slug>", old.CompanySlug)
+		}
+	}
+	for k, v := range map[string]any{
+		"profile":      profileName,
+		"company_id":   whoami.CompanyID,
+		"company_slug": whoami.CompanySlug,
+		"base_url":     cfg.Profiles[profileName].BaseURL,
+		"plan":         whoami.Plan,
+		"scopes":       whoami.Scopes,
+		"signed_in":    map[bool]string{true: "browser", false: "api_key"}[fromBrowser],
+	} {
+		data[k] = v
+	}
 	env := envelope.Success(
-		map[string]any{
-			"profile":      profileName,
-			"company_id":   whoami.CompanyID,
-			"company_slug": whoami.CompanySlug,
-			"base_url":     cfg.Profiles[profileName].BaseURL,
-			"plan":         whoami.Plan,
-			"scopes":       whoami.Scopes,
-		},
-		fmt.Sprintf("Wrote profile %q (%s, plan=%s) to %s", profileName, whoami.CompanySlug, whoami.Plan, mustConfigPath()),
+		data,
+		fmt.Sprintf("Wrote profile %q (%s, plan=%s) to %s", profileName, whoami.CompanySlug, whoami.Plan, mustConfigPath())+previous,
 		[]envelope.Breadcrumb{
 			{Action: "verify identity", Cmd: fmt.Sprintf("haij auth whoami --profile %s --json", profileName)},
 			{Action: "preflight diagnostics", Cmd: "haij doctor"},
@@ -648,10 +697,21 @@ func emitProfileError(err error, stdout, stderr io.Writer, jsonMode bool) int {
 const helpText = `haij auth — manage CLI profiles
 
 Subcommands:
-  login         Write a profile to ~/.config/haij/config.json
-  logout        Clear the active profile's token
+  login         Sign in and write a profile to ~/.config/haij/config.json.
+                Without --api-key it signs in through the browser: it shows a
+                code, opens haij's sign-in page, and waits while you approve
+                there; the page asks which workspace. With --api-key haij_xxxx
+                it uses a key made in haij under Settings → API keys (a server
+                without browser sign-in needs one). --base-url sets the server.
+  logout        Revoke the active profile's key on the server, when browser
+                sign-in made it, and clear it from the profile. A pasted
+                API key stays active: revoke it in haij or with haij apikeys
   whoami        Print the active profile's identity
   entitlements  Ask haij whether the company may use the CLI and MCP, and why
+
+One profile per workspace: a profile holds one key for one workspace, so
+sign in to each with its own name, e.g. haij auth login --profile acme, and
+switch with --profile. Signing in again to a profile revokes the key it held.
 
 Common flags:
   --profile <name>   Override the active profile
@@ -665,10 +725,9 @@ func MarshalProfile(p *profile.Profile) ([]byte, error) {
 }
 
 // errDeviceFlowDisabled is the sentinel signaling that the server
-// returned 404 on /oauth/device/code: no device flow there (today, on
-// every haij server; haij#1013). The login dispatcher converts it back into the existing
-// missing_api_key error envelope so users get the same shell-friendly
-// guidance. Spec 30 test #62.
+// returned 404 on /oauth/device/code: it does not offer browser sign-in.
+// The login dispatcher turns it into the missing_api_key error envelope
+// so users get the same shell-friendly guidance. Spec 30 test #62.
 var errDeviceFlowDisabled = errors.New("authcmd: device-flow disabled on server")
 
 // deviceCodeResponse mirrors the RFC 8628 /oauth/device/code body the
@@ -716,7 +775,7 @@ func runDeviceFlow(baseURL string, stdout, stderr io.Writer, jsonMode bool) (str
 		return "", errDeviceFlowDisabled
 	}
 	if codeResp.statusCode/100 != 2 {
-		return "", fmt.Errorf("device/code: HTTP %d: %s", codeResp.statusCode, string(codeResp.body))
+		return "", fmt.Errorf("device/code: %s", httpError(codeResp))
 	}
 	var grant deviceCodeResponse
 	if err := json.Unmarshal(codeResp.body, &grant); err != nil {
@@ -743,7 +802,9 @@ func runDeviceFlow(baseURL string, stdout, stderr io.Writer, jsonMode bool) (str
 		target = grant.VerificationURI
 	}
 	if err := deviceFlowOpenBrowser(target); err != nil {
-		fmt.Fprintf(stderr, "(could not open browser automatically — visit the URL above)\n")
+		fmt.Fprintf(stderr, "(could not open the browser: visit the URL above)\n")
+	} else {
+		fmt.Fprintf(stderr, "Opened the sign-in page in your browser; approve there to finish. Waiting…\n")
 	}
 
 	// 4) Poll /oauth/device/token at the server-advertised interval.
@@ -776,6 +837,18 @@ func runDeviceFlow(baseURL string, stdout, stderr io.Writer, jsonMode bool) (str
 		if tokResp.statusCode/100 == 2 && tok.AccessToken != "" {
 			return tok.AccessToken, nil
 		}
+		// Too many requests: the server's rate limit, read as RFC 8628's
+		// slow_down (poll 5 s less often), and wait at least as long as
+		// its Retry-After says. It used to end the login.
+		if tokResp.statusCode == http.StatusTooManyRequests {
+			interval += 5 * time.Second
+			wait := interval
+			if s, err := strconv.Atoi(strings.TrimSpace(tokResp.retryAfter)); err == nil && time.Duration(s)*time.Second > wait {
+				wait = time.Duration(s) * time.Second
+			}
+			deviceFlowSleep(wait)
+			continue
+		}
 		// RFC 8628 keep-polling errors. authorization_pending and
 		// slow_down both mean "user hasn't approved yet — wait and
 		// try again". Anything else is fatal.
@@ -792,7 +865,7 @@ func runDeviceFlow(baseURL string, stdout, stderr io.Writer, jsonMode bool) (str
 			if tok.Error != "" {
 				return "", fmt.Errorf("device/token error: %s", tok.Error)
 			}
-			return "", fmt.Errorf("device/token unexpected response: HTTP %d %s", tokResp.statusCode, string(tokResp.body))
+			return "", fmt.Errorf("device/token: %s", httpError(tokResp))
 		}
 
 		deviceFlowSleep(interval)
@@ -802,6 +875,21 @@ func runDeviceFlow(baseURL string, stdout, stderr io.Writer, jsonMode bool) (str
 type rawResponse struct {
 	statusCode int
 	body       []byte
+	retryAfter string
+}
+
+// httpError describes a response the device flow did not expect: its
+// status, and the RFC 6749 error code when the body is JSON. The body
+// itself is never shown: a proxy's or Rails' HTML page is no message
+// (as internal/client's nonJSONErrorMessage, #4).
+func httpError(r *rawResponse) string {
+	var e struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(r.body, &e) == nil && e.Error != "" {
+		return fmt.Sprintf("HTTP %d %s", r.statusCode, e.Error)
+	}
+	return fmt.Sprintf("HTTP %d", r.statusCode)
 }
 
 func postForm(c *http.Client, endpoint string, form url.Values) (*rawResponse, error) {
@@ -811,6 +899,7 @@ func postForm(c *http.Client, endpoint string, form url.Values) (*rawResponse, e
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", userAgent())
 	resp, err := c.Do(req)
 	if err != nil {
 		return nil, err
@@ -820,21 +909,5 @@ func postForm(c *http.Client, endpoint string, form url.Values) (*rawResponse, e
 	if err != nil {
 		return nil, err
 	}
-	return &rawResponse{statusCode: resp.StatusCode, body: body}, nil
-}
-
-// defaultOpenBrowser is a portable best-effort browser opener. We use
-// `open`/`xdg-open`/`rundll32` based on GOOS — none of which are
-// invoked in tests because tests swap deviceFlowOpenBrowser. The
-// errors swallow up to the caller silently.
-func defaultOpenBrowser(uri string) error {
-	if uri == "" {
-		return errors.New("empty URI")
-	}
-	// Production CLI binaries link `os/exec` to launch the platform
-	// opener. Keeping this stub minimal so the test suite has no
-	// unwanted side effects — production wires a richer opener when
-	// linked into cmd/haij.
-	_ = uri
-	return nil
+	return &rawResponse{statusCode: resp.StatusCode, body: body, retryAfter: resp.Header.Get("Retry-After")}, nil
 }

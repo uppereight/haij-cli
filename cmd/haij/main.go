@@ -176,6 +176,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "trigger":
 		return triggercmd.Run(rest[1:], globalProfileFlag, subJSON, stdout, stderr)
 	case "auth":
+		authcmd.Version, _ = versionInfo()
 		return authcmd.Run(rest[1:], globalProfileFlag, subJSON, stdout, stderr)
 	case "forms":
 		return formscmd.Run(rest[1:], globalProfileFlag, subJSON, stdout, stderr)

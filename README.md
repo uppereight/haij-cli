@@ -68,14 +68,24 @@ CI (`.github/workflows/ci.yml`) runs exactly those four steps on every push and 
 ## Use
 
 ```bash
-haij auth login --api-key haij_xxx --base-url https://app.haij.eu
+haij auth login --profile acme   # browser sign-in: approve in haij, pick the workspace
 haij doctor
 haij forms list --json
 haij mcp serve          # stdio MCP server for Claude Desktop and friends
 ```
 
+`haij auth login` without `--api-key` signs in through the browser: it shows a
+code, opens haij's sign-in page and waits while you approve there. A server
+without browser sign-in needs a key made in haij under Settings → API keys:
+`haij auth login --api-key haij_xxx`. `--base-url` sets the server.
+
 Profiles live in `~/.config/haij/config.json` (`$XDG_CONFIG_HOME` and, for tests,
-`$HAIJ_CONFIG_HOME` are honoured). `--profile <name>` switches tenants.
+`$HAIJ_CONFIG_HOME` are honoured). Keep one profile per workspace: the sign-in
+page asks which workspace, so sign in to each with its own name
+(`haij auth login --profile <slug>`) and switch with `--profile <slug>`.
+Signing in again to a profile revokes the key it held, and `haij auth logout`
+revokes a browser sign-in's key on the server; a pasted API key stays active
+until you revoke it in haij.
 
 In CI or an agent's sandbox, skip the login: `HAIJ_API_KEY` authenticates every
 command without writing `config.json` (`HAIJ_BASE_URL` sets the server, default

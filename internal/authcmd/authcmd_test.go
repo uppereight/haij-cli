@@ -313,14 +313,14 @@ func TestLogin_NoApiKey_RejectsWithGuidance(t *testing.T) {
 	if !strings.Contains(stdout.String(), "missing_api_key") && !strings.Contains(stderr.String(), "missing_api_key") {
 		t.Errorf("expected missing_api_key code in output, got stdout=%s stderr=%s", stdout.String(), stderr.String())
 	}
-	// Guidance must mention --api-key, and must not send the user to an
-	// operator flag: there is no device flow to switch on (haij#1013).
+	// Guidance says the server does not offer browser sign-in and points
+	// at --api-key; never at an operator flag or an issue (#97).
 	combined := stdout.String() + stderr.String()
-	if !strings.Contains(combined, "--api-key") {
-		t.Errorf("expected guidance mentioning --api-key, got: %s", combined)
+	if !strings.Contains(combined, "this server does not offer browser sign-in; use --api-key") {
+		t.Errorf("expected the no-browser-sign-in guidance, got: %s", combined)
 	}
-	if strings.Contains(combined, "HAIJ_OAUTH_DEVICE_FLOW") || !strings.Contains(combined, "haij#1013") {
-		t.Errorf("guidance should point at haij#1013, not an operator flag: %s", combined)
+	if strings.Contains(combined, "HAIJ_OAUTH_DEVICE_FLOW") || strings.Contains(combined, "#1013") {
+		t.Errorf("guidance names an operator flag or an issue: %s", combined)
 	}
 }
 

@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -38,11 +39,38 @@ import (
 var (
 	priorities     = []string{"p1", "p2", "p3"}
 	updateStatuses = []string{"new", "in_progress", "not_now"}
+	listStatuses   = []string{"new", "in_progress", "done", "not_now"}
+	waitingOn      = []string{"team", "customer"}
 )
 
 // Run is the public entry. Real network factory.
 func Run(args []string, globalProfileFlag string, jsonMode bool, stdout, stderr io.Writer) int {
 	return RunWith(args, globalProfileFlag, jsonMode, stdout, stderr, cmdutil.DefaultFactory)
+}
+
+// session is what one run of a subcommand shares: where it writes, the
+// profile its generated commands name, and how it reaches haij.
+type session struct {
+	stdout, stderr io.Writer
+	jsonMode       bool
+	// profileArg is " --profile <name>" when this command line chose the
+	// profile (--profile, or HAIJ_PROFILE without HAIJ_API_KEY), so a
+	// breadcrumb pasted later reaches the same workspace.
+	profileArg string
+	// connect resolves the profile, builds the client and runs the
+	// entitlement preflight. A subcommand calls it only after its
+	// arguments are read and checked: a refusal sends nothing, not even
+	// GET /api/v1/entitlements.
+	connect func() cmdutil.Resolved
+}
+
+// cmd spells a `haij cases …` command for a breadcrumb or a hint.
+func (x *session) cmd(format string, a ...any) string {
+	return "haij" + x.profileArg + " cases " + fmt.Sprintf(format, a...)
+}
+
+func (x *session) emit(env envelope.Envelope, exit int) int {
+	return cmdutil.Emit(env, x.stdout, x.stderr, x.jsonMode, exit)
 }
 
 // RunWith is the testable entry — accepts an httptest-backed factory.
@@ -56,49 +84,83 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 
 	// Pick the subcommand and honour --help before resolving the
 	// profile, so neither needs a login or a network round-trip.
-	var run func(cmdutil.Resolved) int
-	rest := args[1:]
+	var run func(*session, []string) int
 	switch args[0] {
 	case "list":
-		run = func(res cmdutil.Resolved) int { return runList(res.Client, rest, stdout, stderr, jsonMode) }
+		run = runList
 	case "get":
-		run = func(res cmdutil.Resolved) int { return runGet(res.Client, rest, stdout, stderr, jsonMode) }
+		run = runGet
 	case "create":
-		run = func(res cmdutil.Resolved) int {
-			return runCreate(res.Client, res.ProfileName, rest, stdout, stderr, jsonMode)
-		}
+		run = runCreate
 	case "update":
-		run = func(res cmdutil.Resolved) int { return runUpdate(res.Client, rest, stdout, stderr, jsonMode) }
+		run = runUpdate
 	case "assign":
-		run = func(res cmdutil.Resolved) int { return runAssign(res.Client, rest, stdout, stderr, jsonMode) }
+		run = runAssign
 	case "close":
-		run = func(res cmdutil.Resolved) int { return runClose(res.Client, rest, stdout, stderr, jsonMode) }
+		run = runClose
 	case "reopen":
-		run = func(res cmdutil.Resolved) int { return runReopen(res.Client, rest, stdout, stderr, jsonMode) }
+		run = runReopen
 	case "comment":
-		run = func(res cmdutil.Resolved) int { return runComment(res.Client, rest, stdout, stderr, jsonMode) }
+		run = runComment
 	case "comments":
-		run = func(res cmdutil.Resolved) int { return runComments(res.Client, rest, stdout, stderr, jsonMode) }
+		run = runComments
 	default:
 		fmt.Fprintf(stderr, "haij cases: unknown subcommand %q\n", args[0])
 		return 2
 	}
+	rest := args[1:]
 	if cmdutil.WantsHelp(rest) {
 		fmt.Fprint(stdout, helpText)
 		return 0
 	}
 
-	res := cmdutil.ResolveAndPreflight(cmdutil.ResolveOptions{
-		GlobalProfileFlag: globalProfileFlag,
-		JSONMode:          jsonMode,
-		Stdout:            stdout,
-		Stderr:            stderr,
-		Factory:           factory,
-	})
-	if !res.ExitOK {
-		return res.ExitCode
+	x := &session{stdout: stdout, stderr: stderr, jsonMode: jsonMode, profileArg: profileArg(globalProfileFlag)}
+	x.connect = func() cmdutil.Resolved {
+		return cmdutil.ResolveAndPreflight(cmdutil.ResolveOptions{
+			GlobalProfileFlag: globalProfileFlag,
+			JSONMode:          jsonMode,
+			Stdout:            stdout,
+			Stderr:            stderr,
+			Factory:           factory,
+		})
 	}
-	return run(res)
+	return run(x, rest)
+}
+
+// profileArg is the profile a generated command must name: the one
+// --profile gave, else HAIJ_PROFILE's (which HAIJ_API_KEY outranks).
+// A profile picked by .haij.yaml or default_profile needs none.
+func profileArg(flag string) string {
+	name := strings.TrimSpace(flag)
+	if name == "" && strings.TrimSpace(os.Getenv("HAIJ_API_KEY")) == "" {
+		name = strings.TrimSpace(os.Getenv("HAIJ_PROFILE"))
+	}
+	if name == "" {
+		return ""
+	}
+	return " --profile " + cmdutil.ShellQuote(name)
+}
+
+// takesValue reports whether the value flag at args[i] has a value to
+// take: a next argument that is not itself a flag. A value flag never
+// swallows a "--x" (an empty shell variable before it would make
+// `--body --internal` record "--internal"); a text that starts with
+// dashes goes in the --flag=<text> form.
+func takesValue(args []string, i int) bool {
+	return i+1 < len(args) && !strings.HasPrefix(args[i+1], "--")
+}
+
+// refuseUnread refuses, before any request, an argument a subcommand's
+// parser does not read: an unknown flag, a switch given a value
+// (--internal=true), a single-dash flag, a value flag with no value, or a
+// second word of an unquoted text. Skipping it would write what is left,
+// and a case's line is never edited or deleted.
+func refuseUnread(x *session, verb, arg string) int {
+	env := envelope.Failure("validation_failed",
+		fmt.Sprintf("haij cases %s does not read %q, so nothing was sent: quote a text with spaces, give a value flag its value "+
+			"(a text that starts with \"--\" as --flag=<text>), and give a switch no value", verb, arg),
+		map[string]any{"argument": arg})
+	return x.emit(env, 2)
 }
 
 // filterArgs renders a case filter back as flags, for a breadcrumb that
@@ -131,11 +193,11 @@ func parseLimit(v string, dst *int) {
 	}
 }
 
-func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+func runList(x *session, args []string) int {
 	opts := client.ListCasesOptions{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		next := i+1 < len(args)
+		next := takesValue(args, i)
 		switch {
 		case a == "--status" && next:
 			opts.Status = args[i+1]
@@ -172,34 +234,48 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 			i++
 		case strings.HasPrefix(a, "--cursor="):
 			opts.Cursor = strings.TrimPrefix(a, "--cursor=")
+		default:
+			return refuseUnread(x, "list", a)
 		}
 	}
+	// haij ignores a status or waiting_on it does not know and answers
+	// every case, which would read as the filtered list: refuse it here.
+	if opts.Status != "" && !oneOf(opts.Status, listStatuses) {
+		return refuseEnum(x, "--status", opts.Status, listStatuses)
+	}
+	if opts.WaitingOn != "" && !oneOf(opts.WaitingOn, waitingOn) {
+		return refuseEnum(x, "--waiting-on", opts.WaitingOn, waitingOn)
+	}
 
-	page, err := c.ListCases(context.Background(), opts)
+	res := x.connect()
+	if !res.ExitOK {
+		return res.ExitCode
+	}
+	page, err := res.Client.ListCases(context.Background(), opts)
 	if err != nil {
-		return emitError(err, stdout, stderr, jsonMode)
+		return emitError(x, err)
 	}
 	limit := ""
 	if opts.Limit > 0 {
 		limit = fmt.Sprintf(" --limit %d", opts.Limit)
 	}
-	next := fmt.Sprintf("haij cases list%s%s --cursor %s", filterArgs(opts.CaseFilter), limit, cmdutil.ShellQuote(page.NextCursor))
-	if jsonMode {
+	next := x.cmd("list%s%s --cursor %s", filterArgs(opts.CaseFilter), limit, cmdutil.ShellQuote(page.NextCursor))
+	if x.jsonMode {
 		crumbs := []envelope.Breadcrumb{}
 		if page.HasMore {
 			crumbs = append(crumbs, envelope.Breadcrumb{Action: "next page", Cmd: next})
 		}
 		crumbs = append(crumbs,
-			envelope.Breadcrumb{Action: "fetch a case", Cmd: "haij cases get <id>"},
-			envelope.Breadcrumb{Action: "open a case", Cmd: "haij cases create --subject <subject>"},
+			envelope.Breadcrumb{Action: "fetch a case", Cmd: x.cmd("get <id>")},
+			envelope.Breadcrumb{Action: "open a case", Cmd: x.cmd("create --subject <subject>")},
 		)
 		env := cmdutil.ListSuccess(page.Data, page.HasMore, page.NextCursor,
 			fmt.Sprintf("Listed %d case%s", len(page.Data), pluralS(len(page.Data))), crumbs)
 		b, _ := envelope.Render(env)
-		fmt.Fprintln(stdout, string(b))
+		fmt.Fprintln(x.stdout, string(b))
 		return 0
 	}
-	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	tw := tabwriter.NewWriter(x.stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "NUMBER\tID\tSTATUS\tPRIORITY\tWAITING_ON\tASSIGNEE\tSUBJECT")
 	for _, cs := range page.Data {
 		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", cs.Number, safe(cs.ID), safe(cs.Status), safe(cs.Priority),
@@ -207,71 +283,70 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 	}
 	_ = tw.Flush()
 	if page.HasMore {
-		fmt.Fprintf(stderr, "more: %s\n", next)
+		fmt.Fprintf(x.stderr, "more: %s\n", next)
 	}
 	return 0
 }
 
-func runGet(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
-	id, exit, ok := caseIDArg("get", args, stdout, stderr, jsonMode)
+func runGet(x *session, args []string) int {
+	id, exit, ok := caseIDArg(x, "get", args)
 	if !ok {
 		return exit
 	}
-	cs, err := c.GetCase(context.Background(), id)
-	if err != nil {
-		return emitError(err, stdout, stderr, jsonMode)
+	res := x.connect()
+	if !res.ExitOK {
+		return res.ExitCode
 	}
-	return emitCase(cs, fmt.Sprintf("Case #%d %s (%s, %s)", cs.Number, cs.ID, cs.Status, cs.Priority), nil, stdout, stderr, jsonMode)
+	cs, err := res.Client.GetCase(context.Background(), id)
+	if err != nil {
+		return emitError(x, err)
+	}
+	return emitCase(x, cs, fmt.Sprintf("Case #%d %s (%s, %s)", cs.Number, cs.ID, cs.Status, cs.Priority), nil)
 }
 
-func runCreate(c *client.Client, profileName string, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+func runCreate(x *session, args []string) int {
 	in := client.CaseCreateInput{}
 	idempotencyKey := ""
 	noIdempotency := false
-	var rawArgs []string // the case's own flags, normalised to --x=v, for the derived key
-	set := func(dst *string, name, v string) {
-		*dst = v
-		rawArgs = append(rawArgs, name+"="+v)
-	}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		next := i+1 < len(args)
+		next := takesValue(args, i)
 		switch {
 		case a == "--subject" && next:
-			set(&in.Subject, "--subject", args[i+1])
+			in.Subject = args[i+1]
 			i++
 		case strings.HasPrefix(a, "--subject="):
-			set(&in.Subject, "--subject", strings.TrimPrefix(a, "--subject="))
+			in.Subject = strings.TrimPrefix(a, "--subject=")
 		case a == "--body" && next:
-			set(&in.Body, "--body", args[i+1])
+			in.Body = args[i+1]
 			i++
 		case strings.HasPrefix(a, "--body="):
-			set(&in.Body, "--body", strings.TrimPrefix(a, "--body="))
+			in.Body = strings.TrimPrefix(a, "--body=")
 		case a == "--priority" && next:
-			set(&in.Priority, "--priority", args[i+1])
+			in.Priority = args[i+1]
 			i++
 		case strings.HasPrefix(a, "--priority="):
-			set(&in.Priority, "--priority", strings.TrimPrefix(a, "--priority="))
+			in.Priority = strings.TrimPrefix(a, "--priority=")
 		case a == "--requester-email" && next:
-			set(&in.RequesterEmail, "--requester-email", args[i+1])
+			in.RequesterEmail = args[i+1]
 			i++
 		case strings.HasPrefix(a, "--requester-email="):
-			set(&in.RequesterEmail, "--requester-email", strings.TrimPrefix(a, "--requester-email="))
+			in.RequesterEmail = strings.TrimPrefix(a, "--requester-email=")
 		case a == "--requester-name" && next:
-			set(&in.RequesterName, "--requester-name", args[i+1])
+			in.RequesterName = args[i+1]
 			i++
 		case strings.HasPrefix(a, "--requester-name="):
-			set(&in.RequesterName, "--requester-name", strings.TrimPrefix(a, "--requester-name="))
+			in.RequesterName = strings.TrimPrefix(a, "--requester-name=")
 		case a == "--contact-id" && next:
-			set(&in.ContactID, "--contact-id", args[i+1])
+			in.ContactID = args[i+1]
 			i++
 		case strings.HasPrefix(a, "--contact-id="):
-			set(&in.ContactID, "--contact-id", strings.TrimPrefix(a, "--contact-id="))
+			in.ContactID = strings.TrimPrefix(a, "--contact-id=")
 		case a == "--locale" && next:
-			set(&in.Locale, "--locale", args[i+1])
+			in.Locale = args[i+1]
 			i++
 		case strings.HasPrefix(a, "--locale="):
-			set(&in.Locale, "--locale", strings.TrimPrefix(a, "--locale="))
+			in.Locale = strings.TrimPrefix(a, "--locale=")
 		case a == "--idempotency-key" && next:
 			idempotencyKey = args[i+1]
 			i++
@@ -279,42 +354,55 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 			idempotencyKey = strings.TrimPrefix(a, "--idempotency-key=")
 		case a == "--no-idempotency":
 			noIdempotency = true
+		default:
+			return refuseUnread(x, "create", a)
 		}
 	}
 	if strings.TrimSpace(in.Subject) == "" {
 		env := envelope.Failure("missing_subject", "haij cases create requires --subject <text>", nil)
-		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
+		return x.emit(env, 2)
 	}
 	if in.Priority != "" && !oneOf(in.Priority, priorities) {
-		return refuseEnum("--priority", in.Priority, priorities, stdout, stderr, jsonMode)
+		return refuseEnum(x, "--priority", in.Priority, priorities)
 	}
 
+	// The fields the request sends, in one order: the derived key and the
+	// command that does it again are built from them, so a flag given
+	// twice counts once, as the value the request carries.
+	fields := [][2]string{
+		{"--subject", in.Subject}, {"--body", in.Body}, {"--priority", in.Priority},
+		{"--requester-email", in.RequesterEmail}, {"--requester-name", in.RequesterName},
+		{"--contact-id", in.ContactID}, {"--locale", in.Locale},
+	}
+	var keyArgs []string
+	again := "create"
+	for _, kv := range fields {
+		if kv[1] != "" {
+			keyArgs = append(keyArgs, kv[0]+"="+kv[1])
+			again += " " + kv[0] + " " + cmdutil.ShellQuote(kv[1])
+		}
+	}
+
+	res := x.connect()
+	if !res.ExitOK {
+		return res.ExitCode
+	}
 	// A create derives its key (#22, #47): a rerun within 24 hours
 	// returns the first case instead of opening a second one, flagged as
 	// a replay.
 	if idempotencyKey == "" && !noIdempotency {
-		idempotencyKey = client.IdempotencyKey(profileName, "cases.create", rawArgs)
+		idempotencyKey = client.IdempotencyKey(res.ProfileName, "cases.create", keyArgs)
 	}
-	again := "haij cases create"
-	for _, kv := range [][2]string{
-		{"--subject", in.Subject}, {"--body", in.Body}, {"--priority", in.Priority},
-		{"--requester-email", in.RequesterEmail}, {"--requester-name", in.RequesterName},
-		{"--contact-id", in.ContactID}, {"--locale", in.Locale},
-	} {
-		if kv[1] != "" {
-			again += " " + kv[0] + " " + cmdutil.ShellQuote(kv[1])
-		}
-	}
-	replay := &cmdutil.Replay{Check: "haij cases list", Again: again + " --no-idempotency"}
-	cs, err := c.CreateCase(client.WithResponseInfo(context.Background(), &replay.Info), in, idempotencyKey)
+	replay := &cmdutil.Replay{Check: x.cmd("list"), Again: x.cmd("%s --no-idempotency", again)}
+	cs, err := res.Client.CreateCase(client.WithResponseInfo(context.Background(), &replay.Info), in, idempotencyKey)
 	if err != nil {
-		return emitError(err, stdout, stderr, jsonMode)
+		return emitError(x, err)
 	}
-	replay.Check = fmt.Sprintf("haij cases get %s", cs.ID)
-	return emitCase(cs, fmt.Sprintf("Opened case #%d %s (%s, %s)", cs.Number, cs.ID, cs.Status, cs.Priority), replay, stdout, stderr, jsonMode)
+	replay.Check = x.cmd("get %s", cs.ID)
+	return emitCase(x, cs, fmt.Sprintf("Opened case #%d %s (%s, %s)", cs.Number, cs.ID, cs.Status, cs.Priority), replay)
 }
 
-func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+func runUpdate(x *session, args []string) int {
 	id := ""
 	in := client.CaseUpdateInput{}
 	set := func(dst **string, v string) { *dst = &v }
@@ -343,34 +431,39 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 	}
 	if id == "" {
 		env := envelope.Failure("missing_case_id", "haij cases update requires <case_id>", nil)
-		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
+		return x.emit(env, 2)
 	}
 	if in.Status != nil && *in.Status == "done" {
+		closeCmd := x.cmd("close %s", id)
 		env := envelope.Failure("validation_failed",
-			fmt.Sprintf("a case is closed with haij cases close %s, never with update --status done", id),
+			fmt.Sprintf("a case is closed with %s, never with update --status done", closeCmd),
 			map[string]any{"status": updateStatuses})
-		env.Breadcrumbs = []envelope.Breadcrumb{{Action: "close the case", Cmd: fmt.Sprintf("haij cases close %s", id)}}
-		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
+		env.Breadcrumbs = []envelope.Breadcrumb{{Action: "close the case", Cmd: closeCmd}}
+		return x.emit(env, 2)
 	}
 	if in.Status != nil && !oneOf(*in.Status, updateStatuses) {
-		return refuseEnum("--status", *in.Status, updateStatuses, stdout, stderr, jsonMode)
+		return refuseEnum(x, "--status", *in.Status, updateStatuses)
 	}
 	if in.Priority != nil && !oneOf(*in.Priority, priorities) {
-		return refuseEnum("--priority", *in.Priority, priorities, stdout, stderr, jsonMode)
+		return refuseEnum(x, "--priority", *in.Priority, priorities)
 	}
 	if in.Subject == nil && in.Priority == nil && in.Status == nil {
 		env := envelope.Failure("nothing_to_update",
 			"haij cases update needs --subject, --priority (p1|p2|p3) or --status (new|in_progress|not_now)", nil)
-		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
+		return x.emit(env, 2)
 	}
-	cs, err := c.UpdateCase(context.Background(), id, in)
+	res := x.connect()
+	if !res.ExitOK {
+		return res.ExitCode
+	}
+	cs, err := res.Client.UpdateCase(context.Background(), id, in)
 	if err != nil {
-		return emitError(err, stdout, stderr, jsonMode)
+		return emitError(x, err)
 	}
-	return emitCase(cs, fmt.Sprintf("Updated case #%d %s (%s, %s)", cs.Number, cs.ID, cs.Status, cs.Priority), nil, stdout, stderr, jsonMode)
+	return emitCase(x, cs, fmt.Sprintf("Updated case #%d %s (%s, %s)", cs.Number, cs.ID, cs.Status, cs.Priority), nil)
 }
 
-func runAssign(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+func runAssign(x *session, args []string) int {
 	id, email, membershipID := "", "", ""
 	nobody := false
 	given := 0
@@ -401,62 +494,82 @@ func runAssign(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 	}
 	if id == "" {
 		env := envelope.Failure("missing_case_id", "haij cases assign requires <case_id>", nil)
-		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
+		return x.emit(env, 2)
 	}
 	if given != 1 || (!nobody && email == "" && membershipID == "") {
 		env := envelope.Failure("validation_failed",
 			"haij cases assign takes exactly one of --email <sign-in email>, --membership-id <id> or --nobody", nil)
-		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
+		return x.emit(env, 2)
+	}
+	res := x.connect()
+	if !res.ExitOK {
+		return res.ExitCode
 	}
 	var cs *client.Case
 	var err error
 	if nobody {
-		cs, err = c.UnassignCase(context.Background(), id)
+		cs, err = res.Client.UnassignCase(context.Background(), id)
 	} else {
-		cs, err = c.AssignCase(context.Background(), id, email, membershipID)
+		cs, err = res.Client.AssignCase(context.Background(), id, email, membershipID)
 	}
 	if err != nil {
-		return emitError(err, stdout, stderr, jsonMode)
+		return emitError(x, err)
 	}
 	summary := fmt.Sprintf("Case #%d %s is now unassigned", cs.Number, cs.ID)
 	if cs.Assignee != nil {
 		summary = fmt.Sprintf("Assigned case #%d %s to %s", cs.Number, cs.ID, cs.Assignee.Email)
 	}
-	return emitCase(cs, summary, nil, stdout, stderr, jsonMode)
+	return emitCase(x, cs, summary, nil)
 }
 
-func runClose(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
-	id, exit, ok := caseIDArg("close", args, stdout, stderr, jsonMode)
+func runClose(x *session, args []string) int {
+	id, exit, ok := caseIDArg(x, "close", args)
 	if !ok {
 		return exit
 	}
-	cs, err := c.CloseCase(context.Background(), id)
-	if err != nil {
-		return emitError(err, stdout, stderr, jsonMode)
+	res := x.connect()
+	if !res.ExitOK {
+		return res.ExitCode
 	}
-	return emitCase(cs, fmt.Sprintf("Closed case #%d %s (status %s)", cs.Number, cs.ID, cs.Status), nil, stdout, stderr, jsonMode)
+	cs, err := res.Client.CloseCase(context.Background(), id)
+	if err != nil {
+		return emitError(x, err)
+	}
+	return emitCase(x, cs, fmt.Sprintf("Closed case #%d %s (status %s)", cs.Number, cs.ID, cs.Status), nil)
 }
 
-func runReopen(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
-	id, exit, ok := caseIDArg("reopen", args, stdout, stderr, jsonMode)
+// runReopen reopens a closed case into new. haij changes only a closed
+// case and answers 200 with the case either way, so a case answered in
+// any status but new was not closed, and nothing changed.
+func runReopen(x *session, args []string) int {
+	id, exit, ok := caseIDArg(x, "reopen", args)
 	if !ok {
 		return exit
 	}
-	cs, err := c.ReopenCase(context.Background(), id)
-	if err != nil {
-		return emitError(err, stdout, stderr, jsonMode)
+	res := x.connect()
+	if !res.ExitOK {
+		return res.ExitCode
 	}
-	return emitCase(cs, fmt.Sprintf("Reopened case #%d %s (status %s)", cs.Number, cs.ID, cs.Status), nil, stdout, stderr, jsonMode)
+	cs, err := res.Client.ReopenCase(context.Background(), id)
+	if err != nil {
+		return emitError(x, err)
+	}
+	summary := fmt.Sprintf("Reopened case #%d %s (status %s)", cs.Number, cs.ID, cs.Status)
+	if cs.Status != "new" {
+		summary = fmt.Sprintf("Case #%d %s was not closed, so nothing changed (status %s); a case that is not closed moves with %s",
+			cs.Number, cs.ID, cs.Status, x.cmd("update %s --status new", cs.ID))
+	}
+	return emitCase(x, cs, summary, nil)
 }
 
-func runComment(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+func runComment(x *session, args []string) int {
 	id := ""
 	in := client.CaseCommentInput{}
 	hasBody, customer := false, false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
-		case a == "--body" && i+1 < len(args):
+		case a == "--body" && takesValue(args, i):
 			in.Body = args[i+1]
 			hasBody = true
 			i++
@@ -467,31 +580,37 @@ func runComment(c *client.Client, args []string, stdout, stderr io.Writer, jsonM
 			in.Internal = true
 		case a == "--customer":
 			customer = true
-		case !strings.HasPrefix(a, "--") && id == "":
+		case !strings.HasPrefix(a, "-") && id == "":
 			id = a
+		default:
+			return refuseUnread(x, "comment", a)
 		}
 	}
 	if id == "" {
 		env := envelope.Failure("missing_case_id", "haij cases comment requires <case_id>", nil)
-		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
+		return x.emit(env, 2)
 	}
 	if !hasBody || strings.TrimSpace(in.Body) == "" {
 		env := envelope.Failure("missing_body", "haij cases comment requires --body <text>", nil)
-		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
+		return x.emit(env, 2)
 	}
 	if in.Internal && customer {
 		env := envelope.Failure("validation_failed",
 			"--internal and --customer do not go together: only the team writes an internal note", nil)
-		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
+		return x.emit(env, 2)
 	}
 	if customer {
 		in.Author = "customer"
 	}
 
+	res := x.connect()
+	if !res.ExitOK {
+		return res.ExitCode
+	}
 	// No Idempotency-Key (#47): the same words twice are two lines.
-	cm, err := c.CommentOnCase(context.Background(), id, in)
+	cm, err := res.Client.CommentOnCase(context.Background(), id, in)
 	if err != nil {
-		return emitError(err, stdout, stderr, jsonMode)
+		return emitError(x, err)
 	}
 	var summary string
 	switch {
@@ -502,20 +621,20 @@ func runComment(c *client.Client, args []string, stdout, stderr io.Writer, jsonM
 	default:
 		summary = fmt.Sprintf("Added a team reply to case %s: recorded on the case; haij does not send it to the customer", id)
 	}
-	if jsonMode {
+	if x.jsonMode {
 		env := envelope.Success(cm, summary, []envelope.Breadcrumb{
-			{Action: "read the thread", Cmd: fmt.Sprintf("haij cases comments %s", id)},
-			{Action: "fetch the case", Cmd: fmt.Sprintf("haij cases get %s", id)},
+			{Action: "read the thread", Cmd: x.cmd("comments %s", id)},
+			{Action: "fetch the case", Cmd: x.cmd("get %s", id)},
 		})
 		b, _ := envelope.Render(env)
-		fmt.Fprintln(stdout, string(b))
+		fmt.Fprintln(x.stdout, string(b))
 		return 0
 	}
-	fmt.Fprintln(stdout, safe(summary))
+	fmt.Fprintln(x.stdout, safe(summary))
 	return 0
 }
 
-func runComments(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode bool) int {
+func runComments(x *session, args []string) int {
 	id := ""
 	limit := 0
 	cursor := ""
@@ -539,27 +658,31 @@ func runComments(c *client.Client, args []string, stdout, stderr io.Writer, json
 	}
 	if id == "" {
 		env := envelope.Failure("missing_case_id", "haij cases comments requires <case_id>", nil)
-		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
+		return x.emit(env, 2)
 	}
-	page, err := c.ListCaseComments(context.Background(), id, limit, cursor)
+	res := x.connect()
+	if !res.ExitOK {
+		return res.ExitCode
+	}
+	page, err := res.Client.ListCaseComments(context.Background(), id, limit, cursor)
 	if err != nil {
-		return emitError(err, stdout, stderr, jsonMode)
+		return emitError(x, err)
 	}
 	limitArg := ""
 	if limit > 0 {
 		limitArg = fmt.Sprintf(" --limit %d", limit)
 	}
-	next := fmt.Sprintf("haij cases comments %s%s --cursor %s", cmdutil.ShellQuote(id), limitArg, cmdutil.ShellQuote(page.NextCursor))
-	if jsonMode {
+	next := x.cmd("comments %s%s --cursor %s", cmdutil.ShellQuote(id), limitArg, cmdutil.ShellQuote(page.NextCursor))
+	if x.jsonMode {
 		crumbs := []envelope.Breadcrumb{}
 		if page.HasMore {
 			crumbs = append(crumbs, envelope.Breadcrumb{Action: "next page", Cmd: next})
 		}
-		crumbs = append(crumbs, envelope.Breadcrumb{Action: "add a line", Cmd: fmt.Sprintf("haij cases comment %s --body <text>", id)})
+		crumbs = append(crumbs, envelope.Breadcrumb{Action: "add a line", Cmd: x.cmd("comment %s --body <text>", id)})
 		env := cmdutil.ListSuccess(page.Data, page.HasMore, page.NextCursor,
 			fmt.Sprintf("Listed %d comment%s on case %s", len(page.Data), pluralS(len(page.Data)), id), crumbs)
 		b, _ := envelope.Render(env)
-		fmt.Fprintln(stdout, string(b))
+		fmt.Fprintln(x.stdout, string(b))
 		return 0
 	}
 	for _, cm := range page.Data {
@@ -567,20 +690,20 @@ func runComments(c *client.Client, args []string, stdout, stderr io.Writer, json
 		if cm.Internal {
 			visibility = "internal"
 		}
-		fmt.Fprintf(stdout, "%s  %s  %s  %s\n", safe(cm.CreatedAt), safe(cm.Author), visibility, oneLine(cm.Body))
+		fmt.Fprintf(x.stdout, "%s  %s  %s  %s\n", safe(cm.CreatedAt), safe(cm.Author), visibility, oneLine(cm.Body))
 	}
 	if page.HasMore {
-		fmt.Fprintf(stderr, "more: %s\n", next)
+		fmt.Fprintf(x.stderr, "more: %s\n", next)
 	}
 	return 0
 }
 
 // caseIDArg reads the <case_id> a subcommand needs, refusing its absence.
-func caseIDArg(verb string, args []string, stdout, stderr io.Writer, jsonMode bool) (string, int, bool) {
+func caseIDArg(x *session, verb string, args []string) (string, int, bool) {
 	id := cmdutil.IDArg(args)
 	if id == "" {
 		env := envelope.Failure("missing_case_id", fmt.Sprintf("haij cases %s requires <case_id>", verb), nil)
-		return "", cmdutil.Emit(env, stdout, stderr, jsonMode, 2), false
+		return "", x.emit(env, 2), false
 	}
 	return id, 0, true
 }
@@ -594,34 +717,47 @@ func oneOf(v string, allowed []string) bool {
 	return false
 }
 
-// refuseEnum refuses a flag value the API would answer 422 for, before
-// the request.
-func refuseEnum(flag, value string, allowed []string, stdout, stderr io.Writer, jsonMode bool) int {
+// refuseEnum refuses a flag value outside its enum before the request:
+// one the API would answer 422 for, or a list filter haij would ignore.
+func refuseEnum(x *session, flag, value string, allowed []string) int {
 	env := envelope.Failure("validation_failed",
 		fmt.Sprintf("%s=%q is not one of %s", flag, value, strings.Join(allowed, ", ")),
 		map[string]any{strings.TrimPrefix(flag, "--"): allowed})
-	return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
+	return x.emit(env, 2)
 }
 
 // emitCase prints one case: the envelope with it at data, or its fields
 // for a human. replay, when not nil, marks a replayed create.
-func emitCase(cs *client.Case, summary string, replay *cmdutil.Replay, stdout, stderr io.Writer, jsonMode bool) int {
-	if jsonMode {
+func emitCase(x *session, cs *client.Case, summary string, replay *cmdutil.Replay) int {
+	if x.jsonMode {
+		// A closed case's next step is reopen; any other's is close.
+		last := envelope.Breadcrumb{Action: "close", Cmd: x.cmd("close %s", cs.ID)}
+		if cs.Status == "done" {
+			last = envelope.Breadcrumb{Action: "reopen", Cmd: x.cmd("reopen %s", cs.ID)}
+		}
 		env := envelope.Success(cs, summary, []envelope.Breadcrumb{
-			{Action: "read the thread", Cmd: fmt.Sprintf("haij cases comments %s", cs.ID)},
-			{Action: "add a line", Cmd: fmt.Sprintf("haij cases comment %s --body <text>", cs.ID)},
-			{Action: "close", Cmd: fmt.Sprintf("haij cases close %s", cs.ID)},
+			{Action: "read the thread", Cmd: x.cmd("comments %s", cs.ID)},
+			{Action: "add a line", Cmd: x.cmd("comment %s --body <text>", cs.ID)},
+			last,
 		})
 		replay.Mark(&env)
 		b, _ := envelope.Render(env)
-		fmt.Fprintln(stdout, string(b))
+		fmt.Fprintln(x.stdout, string(b))
 		return 0
 	}
-	replay.Note(stderr)
+	replay.Note(x.stderr)
 	source := safe(cs.Source.Kind)
 	if cs.Source.ID != nil && *cs.Source.ID != "" {
 		source += " " + safe(*cs.Source.ID)
 	}
+	if cs.Source.Path != nil && *cs.Source.Path != "" {
+		source += " " + safe(*cs.Source.Path)
+	}
+	assignee := assigneeEmail(cs.Assignee)
+	if cs.Assignee != nil && cs.Assignee.MembershipID != "" {
+		assignee += " (membership " + safe(cs.Assignee.MembershipID) + ")"
+	}
+	stdout := x.stdout
 	fmt.Fprintln(stdout, oneLine(summary))
 	fmt.Fprintf(stdout, "id:                %s\n", safe(cs.ID))
 	fmt.Fprintf(stdout, "number:            %d\n", cs.Number)
@@ -629,7 +765,7 @@ func emitCase(cs *client.Case, summary string, replay *cmdutil.Replay, stdout, s
 	fmt.Fprintf(stdout, "status:            %s\n", safe(cs.Status))
 	fmt.Fprintf(stdout, "priority:          %s\n", safe(cs.Priority))
 	fmt.Fprintf(stdout, "waiting_on:        %s (since %s)\n", safe(cs.WaitingOn), dash(cs.WaitingSince))
-	fmt.Fprintf(stdout, "assignee:          %s\n", assigneeEmail(cs.Assignee))
+	fmt.Fprintf(stdout, "assignee:          %s\n", assignee)
 	fmt.Fprintf(stdout, "requester:         %s %s\n", str(cs.RequesterEmail), str(cs.RequesterName))
 	fmt.Fprintf(stdout, "contact_id:        %s\n", str(cs.ContactID))
 	fmt.Fprintf(stdout, "locale:            %s\n", str(cs.Locale))
@@ -642,27 +778,35 @@ func emitCase(cs *client.Case, summary string, replay *cmdutil.Replay, stdout, s
 }
 
 // emitError is cmdutil.EmitClientError (exit 3 on 403, 4 on 401, 5 on
-// 404) with what to do next for a key without the contacts scope.
-func emitError(err error, stdout, stderr io.Writer, jsonMode bool) int {
+// 404) with what to do next for a key without the contacts scope. In
+// text mode the server's message and field lines go through
+// cmdutil.TerminalSafe; --json needs nothing, since encoding/json escapes
+// control characters.
+func emitError(x *session, err error) int {
 	var apiErr *client.APIError
 	if !errors.As(err, &apiErr) {
-		return cmdutil.EmitClientError(err, stdout, stderr, jsonMode, nil)
+		return cmdutil.EmitClientError(err, x.stdout, x.stderr, x.jsonMode, nil)
 	}
 	hint := ""
 	if apiErr.Status == 403 && strings.Contains(apiErr.Message, "contacts scope") {
 		hint = " contact_id needs a key with the contacts scope: create one in haij under Settings → API keys, or leave --contact-id out."
 	}
-	if !jsonMode && apiErr.Status == 422 {
-		for _, line := range cmdutil.FieldErrorLines(cmdutil.PickDetails(apiErr.Details)) {
-			hint += "\n  " + safe(line)
+	if x.jsonMode {
+		if hint == "" {
+			return cmdutil.EmitClientError(err, x.stdout, x.stderr, x.jsonMode, nil)
 		}
-	}
-	if hint == "" {
-		return cmdutil.EmitClientError(err, stdout, stderr, jsonMode, nil)
+		e := *apiErr
+		e.Message = strings.TrimSpace(apiErr.Message) + hint
+		return cmdutil.EmitClientError(&e, x.stdout, x.stderr, x.jsonMode, nil)
 	}
 	e := *apiErr
-	e.Message = strings.TrimSpace(apiErr.Message) + hint
-	return cmdutil.EmitClientError(&e, stdout, stderr, jsonMode, nil)
+	e.Message = safe(strings.TrimSpace(apiErr.Message)) + hint
+	if apiErr.Status == 422 {
+		for _, line := range cmdutil.FieldErrorLines(cmdutil.PickDetails(apiErr.Details)) {
+			e.Message += "\n  " + safe(line)
+		}
+	}
+	return cmdutil.EmitClientError(&e, x.stdout, x.stderr, x.jsonMode, nil)
 }
 
 func assigneeEmail(a *client.CaseAssignee) string {

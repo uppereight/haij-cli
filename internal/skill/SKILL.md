@@ -781,6 +781,14 @@ filtering on `--contact-id` or sending one to `create` answers 403
 (exit 3). `--requester-email` on `create` links the company's contact
 with that address and creates none.
 
+`create` without `--locale` leaves the case's language to haij: with a
+key that has the `contacts` scope, a linked contact (by `--contact-id`,
+or the existing contact `--requester-email` matches) gives the case its
+own language; without that scope, or with no such contact, `locale` is
+null and haij falls back to the company's default language. Pass
+`--locale` (`en`, `es`, `fr`, `de`, `it`, `pt`, `nl`, `pl`, `sv`, `no`,
+`da`, `fi`) to set it either way.
+
 `create` derives an Idempotency-Key, so a rerun within 24 hours returns
 the first case, marked `"replayed": true`, instead of opening a second
 one (`--no-idempotency` or a new `--idempotency-key` opens another).
@@ -800,6 +808,14 @@ customer's words; `--internal` makes a note only the team sees (not with
 haij does not email it to the customer.** Each comment carries `id`,
 `case_id`, `author` (`team` or `customer`), `internal`, `body`,
 `membership_id` and `created_at`.
+
+A comment also changes the case, which the answer (the line) does not
+show; read it with `get`. A public team reply makes the case wait on the
+customer (`waiting_on` `customer`, `waiting_since` now), moves a `new`
+case to `in_progress`, and sets `first_response_at` if it is unset. A
+`--customer` comment makes the case wait on the team and brings a `done`
+or `not_now` case back to `new`. An `--internal` note changes nothing on
+the case: status and `waiting_on` stay.
 
 The webhook events `case.created`, `case.assigned` and `case.closed`
 subscribe like any other: `haij webhooks create --url
@@ -963,7 +979,7 @@ haij doctor --json
   create`, `workflows create`, `entries create`, `templates create`,
   `cases create` and `webhooks create --secret`. That answer is marked `"replayed": true`,
   and the resource it names may since have been archived or deleted;
-  check before relying on it. `--no-idempotency` (`forms create`), a new
+  check before relying on it. `--no-idempotency` (`forms create`, `cases create`), a new
   `--idempotency-key`, another `--external-id` (`entries create`) or
   another `--label` (`webhooks create`) makes a new request.
 - State changes derive no key, so every run reaches haij: `forms
@@ -976,9 +992,10 @@ haij doctor --json
 - Not every command is safe to rerun: check `idempotent` in `haij
   commands --json`. `workflows run` is not, unless you pass
   `--idempotency-key`; `webhooks test` and `trigger` send again every
-  time; `apikeys create`, `contacts consent grant` and `webhooks create`
-  without `--secret` write again every time (a second key, another
-  consent decision, a second webhook).
+  time; `apikeys create`, `contacts consent grant`, `webhooks create`
+  without `--secret` and `cases comment` write again every time (a second
+  key, another consent decision, a second webhook, another line in the
+  thread).
 - Every breadcrumb's `cmd` is directly pastable; concrete IDs are
   substituted for placeholders when the value is known.
 

@@ -2,6 +2,8 @@ package mcpcmd
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"github.com/uppereight/haij-cli/internal/client"
 )
@@ -11,10 +13,22 @@ import (
 // Idempotency-Key (#47), and the calls the API would refuse are refused
 // here first, before any request.
 
+// The enums haij_list_cases filters on. haij ignores a value it does not
+// know and answers every case, so one outside them is refused here.
+var (
+	caseStatuses  = []string{"new", "in_progress", "done", "not_now"}
+	caseWaitingOn = []string{"team", "customer"}
+)
+
 func handleListCases(ctx context.Context, c *client.Client, args map[string]any) (any, error) {
 	opts := client.ListCasesOptions{}
-	opts.Status, _ = args["status"].(string)
-	opts.WaitingOn, _ = args["waiting_on"].(string)
+	var err error
+	if opts.Status, err = optionalEnum(args, "status", caseStatuses); err != nil {
+		return nil, err
+	}
+	if opts.WaitingOn, err = optionalEnum(args, "waiting_on", caseWaitingOn); err != nil {
+		return nil, err
+	}
 	opts.AssignedMembershipID, _ = args["assigned_membership_id"].(string)
 	opts.ContactID, _ = args["contact_id"].(string)
 	opts.Source, _ = args["source"].(string)
@@ -190,10 +204,19 @@ func handleCommentOnCase(ctx context.Context, c *client.Client, args map[string]
 	if err != nil {
 		return nil, err
 	}
+	// Each argument is read with its type checked: the server checks none
+	// against the schema, and an internal of "true" or 1 read as false
+	// would record a public team reply that haij never edits or deletes.
 	in := client.CaseCommentInput{}
-	in.Body, _ = args["body"].(string)
-	in.Author, _ = args["author"].(string)
-	in.Internal, _ = args["internal"].(bool)
+	if in.Body, err = optionalString(args, "body"); err != nil {
+		return nil, err
+	}
+	if in.Author, err = optionalString(args, "author"); err != nil {
+		return nil, err
+	}
+	if in.Internal, err = optionalBool(args, "internal"); err != nil {
+		return nil, err
+	}
 	if in.Body == "" {
 		return nil, requiredArg("body")
 	}
@@ -224,4 +247,50 @@ func checkPriority(p string) error {
 		return nil
 	}
 	return &codedError{code: "validation_failed", status: 422, message: "priority is p1, p2 or p3"}
+}
+
+// optionalString reads an argument that, when given, is a string; null
+// is none. Any other JSON type is refused, never read as "".
+func optionalString(args map[string]any, name string) (string, error) {
+	raw, ok := args[name]
+	if !ok || raw == nil {
+		return "", nil
+	}
+	s, ok := raw.(string)
+	if !ok {
+		return "", &codedError{code: "validation_failed", status: 422,
+			message: fmt.Sprintf("%s must be a string, got %v", name, raw)}
+	}
+	return s, nil
+}
+
+// optionalBool reads an argument that, when given, is a JSON boolean;
+// null is false. "true", 1 and the like are refused, never read as false.
+func optionalBool(args map[string]any, name string) (bool, error) {
+	raw, ok := args[name]
+	if !ok || raw == nil {
+		return false, nil
+	}
+	b, ok := raw.(bool)
+	if !ok {
+		return false, &codedError{code: "validation_failed", status: 422,
+			message: fmt.Sprintf("%s must be true or false, got %v", name, raw)}
+	}
+	return b, nil
+}
+
+// optionalEnum reads an optional string argument that must be one of
+// allowed; "" is none.
+func optionalEnum(args map[string]any, name string, allowed []string) (string, error) {
+	v, err := optionalString(args, name)
+	if err != nil || v == "" {
+		return v, err
+	}
+	for _, a := range allowed {
+		if v == a {
+			return v, nil
+		}
+	}
+	return "", &codedError{code: "validation_failed", status: 422,
+		message: fmt.Sprintf("%s %q is not one of %s", name, v, strings.Join(allowed, ", "))}
 }

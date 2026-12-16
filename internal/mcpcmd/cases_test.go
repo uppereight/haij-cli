@@ -264,6 +264,15 @@ func TestCaseToolsRefuseUnsent(t *testing.T) {
 		{"haij_update_case", map[string]any{"case_id": "k1", "status": "done"}},
 		{"haij_update_case", map[string]any{"case_id": "k1"}},
 		{"haij_comment_on_case", map[string]any{"case_id": "k1", "body": "Note", "internal": true, "author": "customer"}},
+		// A wrong JSON type is refused, never read as the zero value: an
+		// internal of "true" or 1 read as false records a public reply.
+		{"haij_comment_on_case", map[string]any{"case_id": "k1", "body": "Note", "internal": "true"}},
+		{"haij_comment_on_case", map[string]any{"case_id": "k1", "body": "Note", "internal": float64(1)}},
+		{"haij_comment_on_case", map[string]any{"case_id": "k1", "body": "Note", "author": float64(1)}},
+		// haij ignores a filter value it does not know and lists every case.
+		{"haij_list_cases", map[string]any{"status": "open"}},
+		{"haij_list_cases", map[string]any{"waiting_on": "agent"}},
+		{"haij_list_cases", map[string]any{"status": []any{"new", "in_progress"}}},
 	} {
 		h, seen := handlerAgainst(t, 200, caseBody)
 		_, err := h(context.Background(), tc.tool, tc.args)

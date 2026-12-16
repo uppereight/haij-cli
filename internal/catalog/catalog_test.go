@@ -210,6 +210,11 @@ func clientVerbs(t *testing.T) map[string]string {
 		}
 		for _, call := range transportCalls(fd) {
 			if id, ok := call.Args[1].(*ast.Ident); ok && params[id.Name] {
+				// A command package could call an exported forwarder with
+				// any verb, and no client method would record it.
+				if ast.IsExported(fd.Name.Name) {
+					t.Fatalf("client.%s forwards its verb parameter to c.do and is exported (%s); keep a forwarder unexported, so every verb a command sends is a literal in a client method", fd.Name.Name, fset.Position(fd.Pos()))
+				}
 				transports[fd.Name.Name] = true
 			}
 		}
@@ -228,6 +233,11 @@ func clientVerbs(t *testing.T) map[string]string {
 			}
 			if verb == "" {
 				t.Fatalf("client.%s passes c.do a verb that is not a string literal (%s); clientVerbs reads only literals", method, fset.Position(call.Args[1].Pos()))
+			}
+			// The verb is read as the call's second argument: a forwarder
+			// that takes it elsewhere would record the path as the verb.
+			if !httpVerbs[verb] {
+				t.Fatalf("client.%s passes %q where clientVerbs reads the verb (%s); a transport takes the HTTP verb as its second argument", method, verb, fset.Position(call.Args[1].Pos()))
 			}
 			if prev, ok := verbs[method]; ok && prev != verb {
 				t.Fatalf("client.%s calls c.do with %s and with %s; clientVerbs keeps one verb per method", method, prev, verb)
@@ -513,6 +523,9 @@ var effectStops = map[string]bool{
 	"triggercmd.Run":   true,
 	"mcpcmd.RunServe":  true,
 }
+
+// httpVerbs are the verbs clientVerbs accepts from a call.
+var httpVerbs = map[string]bool{"GET": true, "HEAD": true, "POST": true, "PATCH": true, "PUT": true, "DELETE": true}
 
 // mutatingVerbs are the HTTP verbs that change server state.
 var mutatingVerbs = map[string]bool{"POST": true, "PATCH": true, "PUT": true, "DELETE": true}

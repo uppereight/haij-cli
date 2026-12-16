@@ -785,7 +785,7 @@ var tools = []Tool{
 		Name:        "haij_create_case",
 		Title:       "Open case",
 		Annotations: Annotations{Title: "Open case", OpenWorldHint: true},
-		Description: "Opens a support case; subject is required, priority defaults to p2. requester_email links the company's contact with that address and creates none; contact_id needs the API key's contacts scope (403 without it). The call sends an Idempotency-Key derived from its arguments, or idempotency_key when given: a repeat within 24 hours returns the first case, flagged as a replay, and opens no other. Close a case with haij_close_case.",
+		Description: "Opens a support case; subject is required, priority defaults to p2. requester_email links the company's contact with that address and creates none; contact_id needs the API key's contacts scope (403 without it). Without locale, a key with the contacts scope gives the case the language of its linked contact (contact_id, or the existing contact requester_email matches); without that scope or such a contact, locale is null and haij uses the company's default language. Give locale to set it either way. The call sends an Idempotency-Key derived from its arguments, or idempotency_key when given: a repeat within 24 hours returns the first case, flagged as a replay, and opens no other. Close a case with haij_close_case.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["subject"],
@@ -885,7 +885,7 @@ var tools = []Tool{
 		Name:        "haij_comment_on_case",
 		Title:       "Comment on case",
 		Annotations: Annotations{Title: "Comment on case", OpenWorldHint: true},
-		Description: "Adds a line to a case's thread, by the team (default) or recorded as the customer's (author customer). internal: true makes a note only the team sees; only the team writes one, so internal with author customer is refused before any request. A public team reply is recorded on the case, not sent: haij does not email it to the customer.",
+		Description: "Adds a line to a case's thread, by the team (default) or recorded as the customer's (author customer). internal: true makes a note only the team sees; only the team writes one, so internal with author customer is refused before any request. A public team reply is recorded on the case, not sent: haij does not email it to the customer. The line also changes the case, which the answer (the line) does not show: a public team reply makes the case wait on the customer, moves a new case to in_progress and sets first_response_at if it is unset; a customer's line makes it wait on the team and brings a done or not_now case back to new; an internal note leaves status and waiting_on as they are.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["case_id", "body"],

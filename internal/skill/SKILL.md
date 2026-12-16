@@ -18,7 +18,8 @@ The `haij` CLI is a single Go binary that wraps the haij Public API v1
 
 **List commands** (`forms list`, `forms fields list`, `entries list`,
 `workflows list`, `webhooks list`, `webhooks deliveries`, `apikeys list`,
-`templates list`, `contacts list`, `search`) put the items at `data` as a
+`templates list`, `contacts list`, `cases list`, `cases comments`,
+`search`) put the items at `data` as a
 plain array and their paging in `meta`:
 
 ```json
@@ -748,6 +749,67 @@ haij contacts consent grant <contact_id> \
 A contact who withdrew or was denied cannot be re-granted over the API
 (409 `consent_withdrawn`); the person opts in again themselves.
 
+### `cases` — support cases
+
+```bash
+haij cases list --status new --waiting-on team --json   # filters combine with AND
+haij cases get <case_id> --json
+haij cases create --subject "Invoice is missing" --body "Sent twice, nothing came" \
+  --priority p1 --requester-email ada@example.com --json
+haij cases update <case_id> --priority p3 --status in_progress --json
+haij cases assign <case_id> --email agent@example.com --json  # or --membership-id <id>
+haij cases assign <case_id> --nobody                          # leave it to nobody
+haij cases close <case_id>                                    # status done; repeating changes nothing
+haij cases reopen <case_id>                                   # a closed case back to new
+haij cases comment <case_id> --body "Checked the logs" --internal --json
+haij cases comments <case_id> --json                          # the thread, oldest first
+```
+
+A case carries `id`, `number`, `subject`, `status` (`new`, `in_progress`,
+`done`, `not_now`), `priority` (`p1`, `p2`, `p3`; a create defaults to
+`p2`), `waiting_on` (`team` or `customer`) and `waiting_since`, `source`
+(`{kind, id, path}`; `kind` is `api`, `manual`, `chat`, …), `contact_id`,
+`requester_email`, `requester_name`, `locale`, `assignee`
+(`{membership_id, email}` or null), `first_response_at`, `resolved_at`,
+`created_at` and `updated_at`. `list` and `comments` page oldest first,
+with `meta` and a `next page` breadcrumb like every list.
+
+`list` filters on `--status`, `--waiting-on`, `--assigned-membership-id`,
+`--contact-id` and `--source`. **`contact_id` needs the API key's
+`contacts` scope**: a key without it reads `contact_id` as null, and
+filtering on `--contact-id` or sending one to `create` answers 403
+(exit 3). `--requester-email` on `create` links the company's contact
+with that address and creates none.
+
+`create` derives an Idempotency-Key, so a rerun within 24 hours returns
+the first case, marked `"replayed": true`, instead of opening a second
+one (`--no-idempotency` or a new `--idempotency-key` opens another).
+`update`, `assign`, `close`, `reopen` and `comment` send none: every run
+reaches haij, and the same comment twice is two lines in the thread.
+
+A case is closed with `close` (status `done`) and reopened with
+`reopen`. `update --status` takes only `new`, `in_progress` and
+`not_now`; `--status done` is refused before any request (exit 2,
+`validation_failed`) with a breadcrumb to `close`. `assign` takes exactly
+one of `--email` (the member's sign-in email), `--membership-id` and
+`--nobody`.
+
+`comment` adds a line by the team, or with `--customer` records the
+customer's words; `--internal` makes a note only the team sees (not with
+`--customer`). **A public team comment is recorded on the case, not sent:
+haij does not email it to the customer.** Each comment carries `id`,
+`case_id`, `author` (`team` or `customer`), `internal`, `body`,
+`membership_id` and `created_at`.
+
+The webhook events `case.created`, `case.assigned` and `case.closed`
+subscribe like any other: `haij webhooks create --url
+https://example.com/hook --events case.created,case.closed --json`.
+
+MCP: `haij_list_cases`, `haij_get_case`, `haij_create_case`,
+`haij_update_case`, `haij_assign_case`, `haij_close_case`,
+`haij_reopen_case`, `haij_list_case_comments` and `haij_comment_on_case`
+follow these commands; only `haij_create_case` sends an Idempotency-Key.
+
 ### `search` — find forms, entries and workflows
 
 ```bash
@@ -843,7 +905,10 @@ a draft template (`haij_update_template`, `haij_add_template_block`,
 `haij_add_template_locale`), contacts (`haij_list_contacts`,
 `haij_count_contacts`, `haij_get_contact`, `haij_upsert_contact`,
 `haij_update_contact`, `haij_tag_contact`, `haij_untag_contact`,
-`haij_withdraw_consent`), and the workspace reads
+`haij_withdraw_consent`), support cases (`haij_list_cases`,
+`haij_get_case`, `haij_create_case`, `haij_update_case`,
+`haij_assign_case`, `haij_close_case`, `haij_reopen_case`,
+`haij_list_case_comments`, `haij_comment_on_case`), and the workspace reads
 `haij_get_env`, `haij_get_brand` and `haij_get_email_layout` (the data of
 `env pull`, `brand get` and `layout get`). The contacts tools need the
 key's `contacts` scope. Unlike `haij forms fields update --config`, the
@@ -895,8 +960,8 @@ haij doctor --json
 - Creates send an Idempotency-Key derived from
   `sha256(profile + command + sorted-args)`, so a rerun within 24h returns
   the first resource instead of a second one (spec test #22): `forms
-  create`, `workflows create`, `entries create`, `templates create` and
-  `webhooks create --secret`. That answer is marked `"replayed": true`,
+  create`, `workflows create`, `entries create`, `templates create`,
+  `cases create` and `webhooks create --secret`. That answer is marked `"replayed": true`,
   and the resource it names may since have been archived or deleted;
   check before relying on it. `--no-idempotency` (`forms create`), a new
   `--idempotency-key`, another `--external-id` (`entries create`) or

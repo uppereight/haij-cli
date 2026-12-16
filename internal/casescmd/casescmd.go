@@ -471,7 +471,7 @@ func runAssign(x *session, args []string) int {
 	given := 0
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		next := i+1 < len(args)
+		next := takesValue(args, i)
 		switch {
 		case a == "--email" && next:
 			email = args[i+1]
@@ -490,8 +490,13 @@ func runAssign(x *session, args []string) int {
 		case a == "--nobody":
 			nobody = true
 			given++
-		case !strings.HasPrefix(a, "--") && id == "":
+		case !strings.HasPrefix(a, "-") && id == "":
 			id = a
+		default:
+			// --email or --membership-id with no value, an unknown flag or a
+			// second positional: refused, never skipped, so `--nobody
+			// --email` with an empty variable does not unassign the case.
+			return refuseUnread(x, "assign", a)
 		}
 	}
 	if id == "" {

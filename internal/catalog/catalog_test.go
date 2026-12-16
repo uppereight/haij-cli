@@ -159,35 +159,74 @@ func importNames(f *ast.File) map[string]bool {
 	return names
 }
 
-// clientVerbs parses internal/client/client.go into a map from each
-// method that sends a request to its HTTP verb, the string literal it
-// passes as c.do's (or c.doStatus's) second argument: "CreateForm" is "POST".
+// clientVerbs parses internal/client's non-test files into a map from
+// each method that sends a request to its HTTP verb, the string literal
+// it passes as c.do's (or c.doStatus's) second argument: "CreateForm" is
+// "POST". A method that passes c.do its own verb parameter (caseCall) is
+// a transport like c.do, and a call to it with a literal verb gives the
+// caller that verb: "CloseCase" is "POST".
 func clientVerbs(t *testing.T) map[string]string {
 	t.Helper()
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, filepath.Join("..", "client", "client.go"), nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	verbs := map[string]string{}
-	for _, d := range f.Decls {
-		fd, ok := d.(*ast.FuncDecl)
-		if !ok || fd.Recv == nil || fd.Body == nil {
+	paths, _ := filepath.Glob(filepath.Join("..", "client", "*.go"))
+	var methods []*ast.FuncDecl
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
 			continue
 		}
-		method := fd.Name.Name
-		if method == "do" || method == "doStatus" {
-			continue // the transport itself; it forwards its caller's verb
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
 		}
+		for _, d := range f.Decls {
+			if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv != nil && fd.Body != nil {
+				methods = append(methods, fd)
+			}
+		}
+	}
+
+	// transportCalls returns the calls in fd's body to a transport.
+	transports := map[string]bool{"do": true, "doStatus": true}
+	transportCalls := func(fd *ast.FuncDecl) []*ast.CallExpr {
+		var calls []*ast.CallExpr
 		ast.Inspect(fd.Body, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
 				return true
 			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || (sel.Sel.Name != "do" && sel.Sel.Name != "doStatus") || len(call.Args) < 2 {
-				return true
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && transports[sel.Sel.Name] && len(call.Args) >= 2 {
+				calls = append(calls, call)
 			}
+			return true
+		})
+		return calls
+	}
+	for _, fd := range methods {
+		params := map[string]bool{}
+		for _, field := range fd.Type.Params.List {
+			for _, name := range field.Names {
+				params[name.Name] = true
+			}
+		}
+		for _, call := range transportCalls(fd) {
+			if id, ok := call.Args[1].(*ast.Ident); ok && params[id.Name] {
+				// A command package could call an exported forwarder with
+				// any verb, and no client method would record it.
+				if ast.IsExported(fd.Name.Name) {
+					t.Fatalf("client.%s forwards its verb parameter to c.do and is exported (%s); keep a forwarder unexported, so every verb a command sends is a literal in a client method", fd.Name.Name, fset.Position(fd.Pos()))
+				}
+				transports[fd.Name.Name] = true
+			}
+		}
+	}
+
+	verbs := map[string]string{}
+	for _, fd := range methods {
+		method := fd.Name.Name
+		if transports[method] {
+			continue // a transport; it forwards its caller's verb
+		}
+		for _, call := range transportCalls(fd) {
 			verb := ""
 			if lit, ok := call.Args[1].(*ast.BasicLit); ok && lit.Kind == token.STRING {
 				verb, _ = strconv.Unquote(lit.Value)
@@ -195,15 +234,19 @@ func clientVerbs(t *testing.T) map[string]string {
 			if verb == "" {
 				t.Fatalf("client.%s passes c.do a verb that is not a string literal (%s); clientVerbs reads only literals", method, fset.Position(call.Args[1].Pos()))
 			}
+			// The verb is read as the call's second argument: a forwarder
+			// that takes it elsewhere would record the path as the verb.
+			if !httpVerbs[verb] {
+				t.Fatalf("client.%s passes %q where clientVerbs reads the verb (%s); a transport takes the HTTP verb as its second argument", method, verb, fset.Position(call.Args[1].Pos()))
+			}
 			if prev, ok := verbs[method]; ok && prev != verb {
 				t.Fatalf("client.%s calls c.do with %s and with %s; clientVerbs keeps one verb per method", method, prev, verb)
 			}
 			verbs[method] = verb
-			return true
-		})
+		}
 	}
 	if len(verbs) == 0 {
-		t.Fatal("clientVerbs: no c.do call found in internal/client/client.go")
+		t.Fatal("clientVerbs: no c.do call found in internal/client")
 	}
 	return verbs
 }
@@ -472,6 +515,7 @@ var effectStops = map[string]bool{
 	"webhookscmd.Run":  true,
 	"templatescmd.Run": true,
 	"contactscmd.Run":  true,
+	"casescmd.Run":     true,
 	"apikeyscmd.Run":   true,
 	"envcmd.Run":       true,
 	"authcmd.Run":      true,
@@ -479,6 +523,9 @@ var effectStops = map[string]bool{
 	"triggercmd.Run":   true,
 	"mcpcmd.RunServe":  true,
 }
+
+// httpVerbs are the verbs clientVerbs accepts from a call.
+var httpVerbs = map[string]bool{"GET": true, "HEAD": true, "POST": true, "PATCH": true, "PUT": true, "DELETE": true}
 
 // mutatingVerbs are the HTTP verbs that change server state.
 var mutatingVerbs = map[string]bool{"POST": true, "PATCH": true, "PUT": true, "DELETE": true}

@@ -25,6 +25,7 @@ import (
 	"github.com/uppereight/haij-cli/internal/apikeyscmd"
 	"github.com/uppereight/haij-cli/internal/authcmd"
 	"github.com/uppereight/haij-cli/internal/brandcmd"
+	"github.com/uppereight/haij-cli/internal/casescmd"
 	"github.com/uppereight/haij-cli/internal/catalog"
 	"github.com/uppereight/haij-cli/internal/cmdutil"
 	"github.com/uppereight/haij-cli/internal/completioncmd"
@@ -196,6 +197,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return searchcmd.Run(rest[1:], globalProfileFlag, subJSON, stdout, stderr)
 	case "contacts":
 		return contactscmd.Run(rest[1:], globalProfileFlag, subJSON, stdout, stderr)
+	case "cases":
+		return casescmd.Run(rest[1:], globalProfileFlag, subJSON, stdout, stderr)
 	case "apikeys":
 		return apikeyscmd.Run(rest[1:], globalProfileFlag, subJSON, stdout, stderr)
 	case "env":
@@ -476,6 +479,7 @@ Top-level commands:
   layout       The company email layout (get/create/update/blocks)
   brand        The workspace brand (get)
   contacts     List, count, upsert, update and tag contacts; grant or withdraw email consent
+  cases        Support cases (list/get/create/update/assign/close/reopen/comment/comments)
   search       Search forms, entries and workflows
   apikeys      Manage API keys
   listen       Tail events and forward to a local URL

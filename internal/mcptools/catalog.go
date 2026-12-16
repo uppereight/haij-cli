@@ -47,7 +47,7 @@ type Payload struct {
 // TOOL_NAMES is the curated surface: the 8 tools of spec 30 Phase 4
 // with form fields (#34) after the form tools, then email templates
 // (haij#1070) with the draft-editing tools (haij#2582), contacts
-// (haij#1071) with tagging (haij#2605) and the workspace reads env,
+// (haij#1071) with tagging (haij#2605), support cases (#100) and the workspace reads env,
 // brand and email layout (#49). Its order
 // is canonical, and the tools slice below, which tools/list and `haij
 // mcp tools` print, follows it. An attested consent grant is
@@ -89,6 +89,15 @@ var TOOL_NAMES = []string{
 	"haij_tag_contact",
 	"haij_untag_contact",
 	"haij_withdraw_consent",
+	"haij_list_cases",
+	"haij_get_case",
+	"haij_create_case",
+	"haij_update_case",
+	"haij_assign_case",
+	"haij_close_case",
+	"haij_reopen_case",
+	"haij_list_case_comments",
+	"haij_comment_on_case",
 	"haij_get_env",
 	"haij_add_allowed_domain",
 	"haij_remove_allowed_domain",
@@ -735,6 +744,156 @@ var tools = []Tool{
 			"required": ["contact_id"],
 			"properties": {
 				"contact_id": {"type": "string", "description": "Contact uuid (v7)."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_list_cases",
+		Title:       "List cases",
+		Annotations: Annotations{Title: "List cases", ReadOnlyHint: true, IdempotentHint: true},
+		Description: "Lists the company's support cases, oldest first; filters combine with AND. Each case carries id, number, subject, status (new, in_progress, done, not_now), priority (p1, p2, p3), waiting_on (team or customer) and waiting_since, source {kind, id, path}, contact_id, requester_email, requester_name, locale, assignee {membership_id, email} or null, first_response_at, resolved_at, created_at and updated_at. contact_id needs the API key's contacts scope: filtering by it without the scope answers 403, and such a key reads contact_id as null. Cursor pagination: call again with next_cursor while has_more is true.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"properties": {
+				"status":                 {"type": "string", "enum": ["new", "in_progress", "done", "not_now"]},
+				"waiting_on":             {"type": "string", "enum": ["team", "customer"]},
+				"assigned_membership_id": {"type": "string", "description": "The membership id of the member who holds the case."},
+				"contact_id":             {"type": "string", "description": "Contact uuid (v7); needs the contacts scope."},
+				"source":                 {"type": "string", "description": "Where the cases came from, e.g. api, manual, chat."},
+				"cursor":                 {"type": "string", "description": "Opaque cursor returned from the previous page."},
+				"limit":                  {"type": "integer", "minimum": 1, "maximum": 100, "description": "Page size (1..100)."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_get_case",
+		Title:       "Get case",
+		Annotations: Annotations{Title: "Get case", ReadOnlyHint: true, IdempotentHint: true},
+		Description: "Returns one support case with the fields haij_list_cases lists. Its thread is read with haij_list_case_comments. contact_id is null for a key without the contacts scope.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["case_id"],
+			"properties": {
+				"case_id": {"type": "string", "description": "Case id."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_create_case",
+		Title:       "Open case",
+		Annotations: Annotations{Title: "Open case", OpenWorldHint: true},
+		Description: "Opens a support case; subject is required, priority defaults to p2. requester_email links the company's contact with that address and creates none; contact_id needs the API key's contacts scope (403 without it). Without locale, a key with the contacts scope gives the case the language of its linked contact (contact_id, or the existing contact requester_email matches); without that scope or such a contact, locale is null and haij uses the company's default language. Give locale to set it either way. The call sends an Idempotency-Key derived from its arguments, or idempotency_key when given: a repeat within 24 hours returns the first case, flagged as a replay, and opens no other. Close a case with haij_close_case.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["subject"],
+			"properties": {
+				"subject":         {"type": "string", "minLength": 1, "maxLength": 200},
+				"body":            {"type": "string", "maxLength": 10000, "description": "The case's first message."},
+				"priority":        {"type": "string", "enum": ["p1", "p2", "p3"], "description": "Default p2."},
+				"contact_id":      {"type": "string", "description": "Contact uuid (v7); needs the contacts scope."},
+				"requester_email": {"type": "string", "description": "The requester's email; links the company's contact with that address, creates none."},
+				"requester_name":  {"type": "string"},
+				"locale":          {"type": "string", "enum": ["en", "es", "fr", "de", "it", "pt", "nl", "pl", "sv", "no", "da", "fi"]},
+				"idempotency_key": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Sent as the Idempotency-Key instead of the derived one."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_update_case",
+		Title:       "Update case",
+		Annotations: Annotations{Title: "Update case", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Changes a case's subject, priority or status; only the arguments given change. status takes new, in_progress or not_now: a case is closed with haij_close_case and reopened with haij_reopen_case, and status done is refused here before any request. Assign it with haij_assign_case.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["case_id"],
+			"properties": {
+				"case_id":  {"type": "string", "description": "Case id."},
+				"subject":  {"type": "string", "minLength": 1, "maxLength": 200},
+				"priority": {"type": "string", "enum": ["p1", "p2", "p3"]},
+				"status":   {"type": "string", "enum": ["new", "in_progress", "not_now"]}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_assign_case",
+		Title:       "Assign case",
+		Annotations: Annotations{Title: "Assign case", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Hands a case to a member by sign-in email or membership_id, or leaves it to nobody with nobody: true. Give exactly one of the three; none or two are refused before any request. Answers the case with its assignee.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["case_id"],
+			"properties": {
+				"case_id":       {"type": "string", "description": "Case id."},
+				"email":         {"type": "string", "description": "The member's sign-in email."},
+				"membership_id": {"type": "string", "description": "The member's membership id."},
+				"nobody":        {"type": "boolean", "description": "true unassigns the case."}
+			},
+			"anyOf": [{"required": ["email"]}, {"required": ["membership_id"]}, {"required": ["nobody"]}],
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_close_case",
+		Title:       "Close case",
+		Annotations: Annotations{Title: "Close case", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Closes a case: its status becomes done. Closing a closed case changes nothing. Reopen it with haij_reopen_case.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["case_id"],
+			"properties": {
+				"case_id": {"type": "string", "description": "Case id."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_reopen_case",
+		Title:       "Reopen case",
+		Annotations: Annotations{Title: "Reopen case", IdempotentHint: true, OpenWorldHint: true},
+		Description: "Reopens a closed case into status new.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["case_id"],
+			"properties": {
+				"case_id": {"type": "string", "description": "Case id."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_list_case_comments",
+		Title:       "List case comments",
+		Annotations: Annotations{Title: "List case comments", ReadOnlyHint: true, IdempotentHint: true},
+		Description: "Lists a case's thread, oldest first. Each comment carries id, case_id, author (team or customer), internal (a note only the team sees), body, membership_id (the team member who wrote it, or null) and created_at. Cursor pagination: call again with next_cursor while has_more is true.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["case_id"],
+			"properties": {
+				"case_id": {"type": "string", "description": "Case id."},
+				"cursor":  {"type": "string", "description": "Opaque cursor returned from the previous page."},
+				"limit":   {"type": "integer", "minimum": 1, "maximum": 100, "description": "Page size (1..100)."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_comment_on_case",
+		Title:       "Comment on case",
+		Annotations: Annotations{Title: "Comment on case", OpenWorldHint: true},
+		Description: "Adds a line to a case's thread, by the team (default) or recorded as the customer's (author customer). internal: true makes a note only the team sees; only the team writes one, so internal with author customer is refused before any request. A public team reply is recorded on the case, not sent: haij does not email it to the customer. The line also changes the case, which the answer (the line) does not show: a public team reply makes the case wait on the customer, moves a new case to in_progress and sets first_response_at if it is unset; a customer's line makes it wait on the team and brings a done or not_now case back to new; an internal note leaves status and waiting_on as they are.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["case_id", "body"],
+			"properties": {
+				"case_id":  {"type": "string", "description": "Case id."},
+				"body":     {"type": "string", "minLength": 1},
+				"author":   {"type": "string", "enum": ["team", "customer"], "description": "Default team."},
+				"internal": {"type": "boolean", "description": "A note only the team sees."}
 			},
 			"additionalProperties": false
 		}`),

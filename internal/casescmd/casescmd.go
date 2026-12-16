@@ -408,7 +408,7 @@ func runUpdate(x *session, args []string) int {
 	set := func(dst **string, v string) { *dst = &v }
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		next := i+1 < len(args)
+		next := takesValue(args, i)
 		switch {
 		case a == "--subject" && next:
 			set(&in.Subject, args[i+1])
@@ -425,8 +425,10 @@ func runUpdate(x *session, args []string) int {
 			i++
 		case strings.HasPrefix(a, "--status="):
 			set(&in.Status, strings.TrimPrefix(a, "--status="))
-		case !strings.HasPrefix(a, "--") && id == "":
+		case !strings.HasPrefix(a, "-") && id == "":
 			id = a
+		default:
+			return refuseUnread(x, "update", a)
 		}
 	}
 	if id == "" {

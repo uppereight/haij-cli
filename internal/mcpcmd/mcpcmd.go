@@ -238,6 +238,24 @@ func newToolCallHandler(c *client.Client) mcpserve.ToolCallHandler {
 			return handleUntagContact(ctx, c, args)
 		case "haij_withdraw_consent":
 			return handleWithdrawConsent(ctx, c, args)
+		case "haij_list_cases":
+			return handleListCases(ctx, c, args)
+		case "haij_get_case":
+			return handleGetCase(ctx, c, args)
+		case "haij_create_case":
+			return handleCreateCase(ctx, c, args)
+		case "haij_update_case":
+			return handleUpdateCase(ctx, c, args)
+		case "haij_assign_case":
+			return handleAssignCase(ctx, c, args)
+		case "haij_close_case":
+			return handleCloseCase(ctx, c, args)
+		case "haij_reopen_case":
+			return handleReopenCase(ctx, c, args)
+		case "haij_list_case_comments":
+			return handleListCaseComments(ctx, c, args)
+		case "haij_comment_on_case":
+			return handleCommentOnCase(ctx, c, args)
 		case "haij_add_allowed_domain":
 			return handleAddAllowedDomain(ctx, c, args)
 		case "haij_remove_allowed_domain":

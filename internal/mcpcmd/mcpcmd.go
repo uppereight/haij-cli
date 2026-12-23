@@ -200,6 +200,12 @@ func newToolCallHandler(c *client.Client) mcpserve.ToolCallHandler {
 			return handleGetEntry(ctx, c, args)
 		case "haij_create_entry":
 			return handleCreateEntry(ctx, c, args)
+		case "haij_list_workflows":
+			return handleListWorkflows(ctx, c, args)
+		case "haij_get_workflow":
+			return handleGetWorkflow(ctx, c, args)
+		case "haij_create_workflow":
+			return handleCreateWorkflow(ctx, c, args)
 		case "haij_run_workflow":
 			return handleRunWorkflow(ctx, c, args)
 		case "haij_search":

@@ -489,6 +489,13 @@ haij workflows destroy <workflow_id>
 haij workflows run <workflow_id> --payload "$(cat payload.json)"
 ```
 
+Every workflow in `list`, `get`, `create`, `update` and `unpublish --json` has
+`edit_url`: its page in haij, where a person adds its steps and publishes it,
+since the API does neither. Hand it on after a create; `get` and `create`
+print it without `--json` too. Over MCP, `haij_list_workflows`,
+`haij_get_workflow` and `haij_create_workflow` answer it as well; renaming and
+deleting have no tool.
+
 ### `templates` — email templates
 
 ```bash
@@ -947,7 +954,8 @@ haij mcp tools --json
 Tools: forms (`haij_list_forms`, `haij_get_form`, `haij_create_form`,
 `haij_update_form`, `haij_publish_form`), form fields (`haij_list_fields`, `haij_add_field`,
 `haij_update_field`, `haij_remove_field`), entries (`haij_list_entries`, `haij_get_entry`, `haij_create_entry`),
-`haij_run_workflow`, `haij_search`, email templates (`haij_list_templates`,
+workflows (`haij_list_workflows`, `haij_get_workflow`, `haij_create_workflow`,
+`haij_run_workflow`), `haij_search`, email templates (`haij_list_templates`,
 `haij_get_template`, `haij_preview_template`, `haij_create_template`), editing
 a draft template (`haij_update_template`, `haij_add_template_block`,
 `haij_update_template_block`, `haij_remove_template_block`,

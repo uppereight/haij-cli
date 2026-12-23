@@ -45,7 +45,8 @@ type Payload struct {
 }
 
 // TOOL_NAMES is the curated surface: the 8 tools of spec 30 Phase 4
-// with form fields (#34) after the form tools, then email templates
+// with form fields (#34) after the form tools and the workflow list, get
+// and create (#111) before the run, then email templates
 // (haij#1070) with the draft-editing tools (haij#2582), contacts
 // (haij#1071) with tagging (haij#2605), support cases (#100) and the workspace reads env,
 // brand and email layout (#49). Its order
@@ -70,6 +71,9 @@ var TOOL_NAMES = []string{
 	"haij_list_entries",
 	"haij_get_entry",
 	"haij_create_entry",
+	"haij_list_workflows",
+	"haij_get_workflow",
+	"haij_create_workflow",
 	"haij_run_workflow",
 	"haij_search",
 	"haij_list_templates",
@@ -408,6 +412,51 @@ var tools = []Tool{
 				"form_id":     {"type": "string", "description": "Form uuid (v7)."},
 				"data":        {"type": "object", "description": "Map of field_id → submitted value."},
 				"external_id": {"type": "string", "maxLength": 255, "description": "Optional retry key: folded into the request's Idempotency-Key with form_id and data. Not stored by haij."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_list_workflows",
+		Title:       "List workflows",
+		Annotations: Annotations{Title: "List workflows", ReadOnlyHint: true, IdempotentHint: true},
+		Description: "Lists the active tenant's workflows: id, name, status (draft or published), trigger_type, form_id and edit_url. edit_url is the workflow's page in haij, for a person: its steps are added and it is published there, since the API does neither. Cursor pagination — pass next_cursor as cursor for the next page.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"properties": {
+				"cursor": {"type": "string", "description": "Opaque cursor returned from the previous page."},
+				"limit":  {"type": "integer", "minimum": 1, "maximum": 100, "description": "Page size (1..100)."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_get_workflow",
+		Title:       "Get workflow",
+		Annotations: Annotations{Title: "Get workflow", ReadOnlyHint: true, IdempotentHint: true},
+		Description: "Returns one workflow: id, name, status (draft or published), trigger_type, form_id and edit_url. Its steps are not in the answer. edit_url is its page in haij, for a person: the steps are added and the workflow is published there, since the API does neither.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["workflow_id"],
+			"properties": {
+				"workflow_id": {"type": "string", "description": "Workflow uuid (v7)."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_create_workflow",
+		Title:       "Create workflow",
+		Annotations: Annotations{Title: "Create workflow", OpenWorldHint: true},
+		Description: "Creates a workflow as a draft with no steps, so it does nothing yet. Hand edit_url in the answer to a person: it is the workflow's page in haij, where its steps are added and where it is published, since the API does neither. The call sends an Idempotency-Key derived from its arguments, or idempotency_key when given: the same call within 24 hours returns the first workflow, marked as a replay, and creates no other.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["name", "trigger_type"],
+			"properties": {
+				"name":            {"type": "string", "minLength": 1},
+				"trigger_type":    {"type": "string", "minLength": 1, "description": "What starts the workflow, e.g. form_submission, schedule or page_event; fixed at creation."},
+				"form_id":         {"type": "string", "description": "Form uuid (v7) the workflow belongs to, for a form trigger."},
+				"idempotency_key": {"type": "string", "maxLength": 255, "description": "Sent as the Idempotency-Key instead of the derived one."}
 			},
 			"additionalProperties": false
 		}`),

@@ -781,6 +781,9 @@ type Workflow struct {
 	PublishedAt string `json:"published_at,omitempty"`
 	CreatedAt   string `json:"created_at,omitempty"`
 	UpdatedAt   string `json:"updated_at,omitempty"`
+	// EditURL is the workflow's page in haij, where a person adds its
+	// steps and publishes it (haij#2986).
+	EditURL string `json:"edit_url,omitempty"`
 }
 
 // WorkflowPage is the cursor-paginated workflows.list response.

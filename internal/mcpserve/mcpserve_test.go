@@ -365,7 +365,7 @@ func TestToolsListCarriesTitlesAndHints(t *testing.T) {
 			readOnly[name] = true
 		}
 	}
-	want := []string{"haij_list_forms", "haij_get_form", "haij_list_fields", "haij_list_pages", "haij_list_entries", "haij_get_entry", "haij_search",
+	want := []string{"haij_list_forms", "haij_get_form", "haij_list_fields", "haij_list_pages", "haij_list_entries", "haij_get_entry", "haij_list_workflows", "haij_get_workflow", "haij_search",
 		"haij_list_templates", "haij_get_template", "haij_preview_template", "haij_list_contacts", "haij_count_contacts", "haij_get_contact",
 		"haij_list_cases", "haij_get_case", "haij_list_case_comments",
 		"haij_get_env", "haij_get_brand", "haij_get_email_layout"}
@@ -407,7 +407,7 @@ func TestReadOnlyServesReadToolsOnly(t *testing.T) {
 		name, _ := tool["name"].(string)
 		names = append(names, name)
 	}
-	want := []string{"haij_list_forms", "haij_get_form", "haij_list_fields", "haij_list_pages", "haij_list_entries", "haij_get_entry", "haij_search",
+	want := []string{"haij_list_forms", "haij_get_form", "haij_list_fields", "haij_list_pages", "haij_list_entries", "haij_get_entry", "haij_list_workflows", "haij_get_workflow", "haij_search",
 		"haij_list_templates", "haij_get_template", "haij_preview_template", "haij_list_contacts", "haij_count_contacts", "haij_get_contact",
 		"haij_list_cases", "haij_get_case", "haij_list_case_comments",
 		"haij_get_env", "haij_get_brand", "haij_get_email_layout"}

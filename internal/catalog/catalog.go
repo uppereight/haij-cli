@@ -193,7 +193,7 @@ var catalog = []Command{
 	{
 		Name:       "haij env pull",
 		Flags:      []Flag{profileFlag, jsonFlag},
-		Summary:    "Print sanitized tenant config (api-key labels, plan, webhook endpoints, plugins) and setup state: the sending domain (status, blocker, whether campaigns can be sent), Reviews (review link and badge, when the app is on), email_layout_exists, and the site setup: company_key (the loader's data-company-key), allowed_domains (the sites forms may be framed on), consent (installed, enabled) and tags (kind, GA4 measurement_id, category, source, src: the script a custom_script tag loads, else null).",
+		Summary:    "Print sanitized tenant config (api-key labels, plan, webhook endpoints, plugins) and setup state: the sending domain (status, blocker, whether campaigns can be sent), Reviews (review link and badge, when the app is on), email_layout_exists, and the site setup: company_key (the loader's data-company-key), allowed_domains (the sites forms may be framed on), consent (installed, enabled) and tags (kind, GA4 measurement_id, category, source, src: the script a custom_script tag loads, else null, edit_url, rules_count, rules_url). Each plugin has settings_url, setup_complete (null means not judged, not missing) and setup_url; the pages are for Owners and Admins. loader {async, reason, scanned_at, pre_consent, managed_in_html} says which loader script the site needs (null when haij gives no advice). warnings [{code, message, count, scanned_at, url}] is haij's advice about the setup: show message as it is, it ends with the address; count is a number of hosts; an empty list is no all-clear.",
 		Effect:     EffectRead,
 		Idempotent: true,
 	}, {
@@ -228,7 +228,7 @@ var catalog = []Command{
 			profileFlag,
 			jsonFlag,
 		},
-		Summary:    "Make the site load Google Analytics 4 with --measurement-id (POST /tracking_tags), under the analytics consent category. data is the tag {kind, measurement_id, category, source, src, added} (src is the script a custom_script tag loads, else null, so null here); the same ID again changes nothing (or switches it on again), another adds a second tag. Changing or removing a tag is done in haij.",
+		Summary:    "Make the site load Google Analytics 4 with --measurement-id (POST /tracking_tags), under the analytics consent category. data is the tag {kind, measurement_id, category, source, src, edit_url, rules_count, rules_url, added} (src is the script a custom_script tag loads, else null, so null here; edit_url is the page where the tag is changed and rules_url the one that adds an event rule, for Owners and Admins; rules_count is how many rules it has); the same ID again changes nothing (or switches it on again), another adds a second tag. Changing or removing a tag is done in haij.",
 		Effect:     EffectWrite,
 		Idempotent: true,
 	},

@@ -4,7 +4,10 @@
 // sanitized dump of the tenant's developer configuration to stdout,
 // with the sending domain, Reviews and email-layout state since
 // haij#2558 and the site setup (company key, allowed domains, consent,
-// tags) since haij#2569.
+// tags) since haij#2569. Since haij#2986 it also carries whether an
+// app's setup is done, the addresses of the pages where apps and tags
+// are changed, which loader script the site needs, and haij's warnings
+// about the setup.
 // The contract is regression-tested both server-side (the controller
 // in app/app/controllers/api/v1/env_controller.rb) and client-side
 // (this package) — credentials, OAuth secrets, and HMAC signing
@@ -24,6 +27,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -114,6 +118,9 @@ func runPull(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 		if note := consentNote(pulled); note != "" {
 			summary += "; " + note
 		}
+		for _, w := range pulled.Warnings {
+			summary += "; warning: " + w.Message
+		}
 		env := envelope.Success(
 			pulled,
 			summary,
@@ -128,6 +135,11 @@ func runPull(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 		return 0
 	}
 
+	// The message ends with the warning's address, so nothing follows it.
+	// An empty list is no all-clear, so it prints nothing.
+	for _, w := range pulled.Warnings {
+		fmt.Fprintf(stderr, "warning: %s\n", safe(w.Message))
+	}
 	renderTextDump(stdout, pulled)
 	return 0
 }
@@ -246,11 +258,21 @@ func renderTextDump(out io.Writer, env *client.Env) {
 		fmt.Fprintln(out, "  (none)")
 	} else {
 		tw := tabwriter.NewWriter(out, 2, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "  KEY\tNAME\tVERSION\tINSTALLED_AT")
+		fmt.Fprintln(tw, "  KEY\tNAME\tVERSION\tINSTALLED_AT\tSETUP\tSETTINGS_URL")
 		for _, p := range env.Plugins {
-			fmt.Fprintf(tw, "  %s\t%s\t%d\t%s\n", p.Key, p.Name, p.Version, p.InstalledAt)
+			fmt.Fprintf(tw, "  %s\t%s\t%d\t%s\t%s\t%s\n", p.Key, p.Name, p.Version, p.InstalledAt, setupCell(p.SetupComplete), orDash(p.SettingsURL, "-"))
 		}
 		_ = tw.Flush()
+		for _, p := range env.Plugins {
+			if p.SetupComplete == nil || *p.SetupComplete {
+				continue
+			}
+			line := safe(p.Name) + ": setup is not done"
+			if p.SetupURL != nil && *p.SetupURL != "" {
+				line += "; finish it at " + safe(*p.SetupURL)
+			}
+			fmt.Fprintf(out, "  %s\n", line)
+		}
 	}
 	fmt.Fprintln(out)
 
@@ -287,7 +309,8 @@ func renderTextDump(out io.Writer, env *client.Env) {
 
 // renderSiteSetup prints what a site that embeds haij needs (haij#2569,
 // #24): the loader's company key, the sites forms may be framed on, the
-// consent banner and the tags. A server from before it sends none.
+// consent banner, which loader script to use (haij#2986) and the tags. A
+// server from before it sends none.
 func renderSiteSetup(out io.Writer, env *client.Env) {
 	fmt.Fprintln(out, "Site setup:")
 	if env.CompanyKey == nil && env.AllowedDomains == nil && env.Consent == nil && env.Tags == nil {
@@ -317,6 +340,17 @@ func renderSiteSetup(out io.Writer, env *client.Env) {
 	default:
 		fmt.Fprintln(out, "  consent:         not installed (no banner)")
 	}
+	if l := env.Loader; l != nil {
+		advice := "the consent loader, first in <head>"
+		if l.Async {
+			advice = "the plain async loader.js is enough"
+		}
+		why := safe(l.Reason)
+		if l.ScannedAt != nil && *l.ScannedAt != "" {
+			why += ", scan of " + safe(*l.ScannedAt)
+		}
+		fmt.Fprintf(out, "  loader:          %s (%s)\n", advice, why)
+	}
 	fmt.Fprintln(out)
 
 	fmt.Fprintln(out, "Tags:")
@@ -327,9 +361,13 @@ func renderSiteSetup(out io.Writer, env *client.Env) {
 		fmt.Fprintln(out, "  (none)")
 	default:
 		tw := tabwriter.NewWriter(out, 2, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "  KIND\tMEASUREMENT_ID\tCATEGORY\tSOURCE\tSRC")
+		fmt.Fprintln(tw, "  KIND\tMEASUREMENT_ID\tCATEGORY\tSOURCE\tSRC\tRULES\tEDIT_URL")
 		for _, t := range env.Tags {
-			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n", safe(t.Kind), orDash(t.MeasurementID, "-"), safe(t.Category), safe(t.Source), orDash(t.Src, "-"))
+			rules := "-"
+			if t.RulesCount != nil {
+				rules = strconv.Itoa(*t.RulesCount)
+			}
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\n", safe(t.Kind), orDash(t.MeasurementID, "-"), safe(t.Category), safe(t.Source), orDash(t.Src, "-"), rules, orDash(t.EditURL, "-"))
 		}
 		_ = tw.Flush()
 	}
@@ -347,6 +385,19 @@ func consentNote(env *client.Env) string {
 		return ""
 	}
 	return "the site loads tags but the Consent app is not enabled, so it shows no banner and a tag that waits for consent never fires"
+}
+
+// setupCell says whether an app's setup is done. nil is "-": haij does
+// not judge that app, which is not the same as "not done".
+func setupCell(done *bool) string {
+	switch {
+	case done == nil:
+		return "-"
+	case *done:
+		return "done"
+	default:
+		return "not done"
+	}
 }
 
 func orDash(p *string, none string) string {
@@ -401,9 +452,14 @@ Subcommands:
           sending domain and whether campaigns can be sent, Reviews, and whether
           the company email layout exists) and the site setup: the company key
           (the loader's data-company-key), the sites forms may be framed on,
-          whether the consent banner is on, and the tracking tags (kind, GA4
-          measurement ID, consent category, source, and the address of the script a
-          custom_script tag loads)
+          whether the consent banner is on, which loader script the site needs
+          and why, and the tracking tags (kind, GA4 measurement ID, consent
+          category, source, the address of the script a custom_script tag loads,
+          its number of event rules, and the page where it is changed).
+          Each plugin shows its settings page and whether its setup is done; "-"
+          means haij does not judge it, not that something is missing. The pages
+          are for Owners and Admins. haij's warnings about the setup go to
+          stderr, and to data.warnings with --json; no warning is no all-clear
   domains add <domain>
           Let the forms be embedded on a site (and its subdomains); a URL is
           stored as its bare host. Already listed: nothing changes. A list as

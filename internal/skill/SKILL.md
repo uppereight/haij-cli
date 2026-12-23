@@ -122,6 +122,22 @@ haij link --profile prod
 haij env pull --json > .env.haij.json
 ```
 
+Each of `plugins` has `settings_url`, the app's settings page in haij, and
+`setup_complete` with `setup_url`, the page where its setup is done.
+`setup_complete: null` means haij does not judge that app's setup, not that it
+is missing: say nothing about it. `false` means a person finishes it at
+`setup_url`. These pages, and those of the tags below, are for Owners and
+Admins.
+
+`warnings` is haij's advice about the setup, `[{code, message, count,
+scanned_at, url}]`, e.g. `script_loaded_twice` (the site's own HTML loads a
+tracker that haij loads too, so it runs before the visitor's consent choice).
+Show `message` as it is: it ends with the address in `url`, so do not add that
+again. `count` is a number of hosts, not of trackers. An empty list is no
+all-clear: never tell a person that the setup has no problems because of it.
+`env pull` prints each as `warning: <message>` on stderr, and `--json` adds it
+to the summary.
+
 `data` also says how far the workspace is set up for email:
 
 - `sending_domain`: `{domain, status, blocker, campaigns}`. `domain` is the
@@ -148,14 +164,25 @@ setup" and "Tags"):
   banner. While `enabled` is false the site shows no banner, so a visitor
   cannot consent and a tag that waits for consent (Google Analytics) never
   fires; `env pull` says so in a `note:` line, and `--json` in the summary.
-- `tags`: `[{kind, measurement_id, category, source, src}]`, the tracking tags
+- `loader`: `{async, reason, scanned_at, pre_consent, managed_in_html}`, which
+  loader script the site needs. `async: true`: the plain async `loader.js` is
+  enough; `false`: the consent loader, first in `<head>`. `reason` is
+  `no_rows`, `no_scan`, `theme_snippets`, `unconfirmed` or `managed_only`; the
+  last three keys come from the cookie scan it rests on and are `null` without
+  one. `loader` is `null` when haij gives no advice.
+- `tags`: `[{kind, measurement_id, category, source, src, edit_url,
+  rules_count, rules_url}]`, the tracking tags
   the site loads (a disabled one is left out). `measurement_id` is the GA4 ID of a
   `ga4` tag, `null` for any other kind; `source` is `tenant` for a tag set up
   on the Tracking page, else the key of the app that adds it; `src` is the
-  address of the script a `custom_script` tag loads, else `null`.
+  address of the script a `custom_script` tag loads, else `null`; `edit_url` is
+  the page where the tag is changed; `rules_count` is how many event rules it
+  has and `rules_url` the page that adds one, both `null` for a tag an app adds
+  and for a kind that sends no events.
 
 A haij older than these fields sends none of them (`null` in `--json`, "not
-reported" in the text).
+reported" in the text). `warnings` is `[]` then, and a missing `loader` or
+`setup_complete` prints no line or `-`.
 
 #### Set up the site: domains, the consent banner, GA4
 
@@ -183,8 +210,9 @@ haij env pull                                     # check: Site setup and Tags
 - `tags add` sets a GA4 tag only (`--kind ga4`, the default) under the
   `analytics` consent category: with the banner on it loads once a visitor
   allows analytics. The same ID again changes nothing (`added: false`, or a
-  tag switched off is on again); another ID adds a second tag. Changing or
-  removing a tag is done in haij.
+  tag switched off is on again); another ID adds a second tag. `data` is the
+  tag as `env pull` lists it, with `added`. Changing or removing a tag is done
+  in haij, at its `edit_url`; its event rules are added at `rules_url`.
 - None of them derives an Idempotency-Key (haij answers a repeat by itself);
   `--idempotency-key` is sent when given. MCP: `haij_add_allowed_domain`,
   `haij_remove_allowed_domain`, `haij_enable_consent`, `haij_add_ga4_tag`.

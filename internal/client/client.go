@@ -1918,12 +1918,18 @@ type EnvWebhook struct {
 
 // EnvPlugin is the sanitized plugins[] entry from /api/v1/env. Settings
 // JSONB is intentionally omitted — it can carry third-party OAuth
-// refresh tokens.
+// refresh tokens. SettingsURL and SetupURL are pages in haij, for Owners
+// and Admins. A nil SetupComplete means haij does not judge this app's
+// setup, never "not done"; SetupURL is nil with it (haij#2986). A server
+// older than these keys sends none of them.
 type EnvPlugin struct {
-	Key         string `json:"key"`
-	Name        string `json:"name"`
-	Version     int    `json:"version"`
-	InstalledAt string `json:"installed_at"`
+	Key           string  `json:"key"`
+	Name          string  `json:"name"`
+	Version       int     `json:"version"`
+	InstalledAt   string  `json:"installed_at"`
+	SettingsURL   *string `json:"settings_url"`
+	SetupComplete *bool   `json:"setup_complete"`
+	SetupURL      *string `json:"setup_url"`
 }
 
 // EnvSendingDomain is the workspace's own sending domain (haij#2558).
@@ -1975,6 +1981,35 @@ type Env struct {
 	AllowedDomains []string    `json:"allowed_domains"`
 	Consent        *EnvConsent `json:"consent"`
 	Tags           []EnvTag    `json:"tags"`
+	// Loader is nil without the Consent app and from a server older than
+	// the key. Warnings comes from the answer's top level, beside data;
+	// EnvPull makes it [] when there are none or the server sends none.
+	Loader   *EnvLoader   `json:"loader"`
+	Warnings []EnvWarning `json:"warnings"`
+}
+
+// EnvLoader is which loader script haij's install pages show, why, and
+// the finished cookie scan that rests on (haij#2986). Async true: the
+// plain async loader.js is enough; false: the consent loader, first in
+// <head>. ScannedAt, PreConsent and ManagedInHTML are nil without a scan.
+type EnvLoader struct {
+	Async         bool    `json:"async"`
+	Reason        string  `json:"reason"`
+	ScannedAt     *string `json:"scanned_at"`
+	PreConsent    *int    `json:"pre_consent"`
+	ManagedInHTML *int    `json:"managed_in_html"`
+}
+
+// EnvWarning is haij's advice about the setup, e.g. script_loaded_twice.
+// Message is one line that ends with URL: show it as it is, and do not
+// print URL again. Count is a number of hosts, not of trackers. An empty
+// list is no all-clear (haij#2986).
+type EnvWarning struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Count     int    `json:"count"`
+	ScannedAt string `json:"scanned_at"`
+	URL       string `json:"url"`
 }
 
 // EnvConsent is the Consent app: Installed whether it is installed at
@@ -1996,17 +2031,29 @@ type EnvTag struct {
 	// Src is the address of the script a custom_script tag loads, nil for
 	// any other kind and for one that only fires a pixel (haij#2941).
 	Src *string `json:"src"`
+	// EditURL is where the tag is changed in haij and RulesURL the page
+	// that adds an event rule to it, both for Owners and Admins. RulesCount
+	// is how many event rules it has; it and RulesURL are nil for a tag an
+	// app adds and for a kind that sends no events (haij#2986).
+	EditURL    *string `json:"edit_url"`
+	RulesCount *int    `json:"rules_count"`
+	RulesURL   *string `json:"rules_url"`
 }
 
 // EnvPull fetches the sanitized tenant config snapshot — the network
 // half of `haij env pull`. Spec 30 test #17.
 func (c *Client) EnvPull(ctx context.Context) (*Env, error) {
 	var wrap struct {
-		Data Env `json:"data"`
+		Data     Env          `json:"data"`
+		Warnings []EnvWarning `json:"warnings"`
 	}
 	err := c.do(ctx, "GET", "/api/v1/env", nil, nil, "", &wrap)
 	if err != nil {
 		return nil, err
+	}
+	wrap.Data.Warnings = wrap.Warnings
+	if wrap.Data.Warnings == nil {
+		wrap.Data.Warnings = []EnvWarning{}
 	}
 	return &wrap.Data, nil
 }

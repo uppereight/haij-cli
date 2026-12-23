@@ -158,8 +158,8 @@ func TestEnvTagSrcPullTable(t *testing.T) {
 	}
 	for i, want := range []string{"SRC", envTagSrcAddress, "-", "-", "-"} {
 		cells := strings.Fields(lines[i])
-		if len(cells) != 5 || cells[4] != want {
-			t.Errorf("table line %d = %q, want five cells ending in %q", i, lines[i], want)
+		if len(cells) != 7 || cells[4] != want {
+			t.Errorf("table line %d = %q, want seven cells with SRC %q", i, lines[i], want)
 		}
 	}
 }

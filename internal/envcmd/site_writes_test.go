@@ -145,7 +145,7 @@ func TestTagsAdd(t *testing.T) {
 		t.Errorf("output: %q", out)
 	}
 	_, out, _ = runEnv(t, srv, "tags", "add", "--measurement-id=G-1A2BCD345E", "--json")
-	if !strings.Contains(out, `"measurement_id":"G-1A2BCD345E","category":"analytics","source":"tenant","src":null,"added":true`) {
+	if !strings.Contains(out, `"measurement_id":"G-1A2BCD345E","category":"analytics","source":"tenant","src":null,"edit_url":null,"rules_count":null,"rules_url":null,"added":true`) {
 		t.Errorf("--json: %s", out)
 	}
 }

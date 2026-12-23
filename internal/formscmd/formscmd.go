@@ -838,20 +838,37 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 			return code
 		}
 	}
-	form, err := c.UpdateForm(context.Background(), id, in)
+	saved, err := c.UpdateForm(context.Background(), id, in)
 	if err != nil {
 		return emitFieldErrors(err, stdout, stderr, jsonMode)
 	}
+	// haij's warnings (e.g. fields_not_on_a_page) go into data.warnings
+	// and the summary with --json, and onto stderr for a person (#110).
+	summary := fmt.Sprintf("Updated form %s", saved.ID)
 	if jsonMode {
-		env := envelope.Success(form, fmt.Sprintf("Updated form %s", form.ID), []envelope.Breadcrumb{
-			{Action: "list fields", Cmd: fmt.Sprintf("haij forms fields list --form-id %s", form.ID)},
-		})
-		b, _ := envelope.Render(env)
+		crumbs := []envelope.Breadcrumb{
+			{Action: "list fields", Cmd: fmt.Sprintf("haij forms fields list --form-id %s", saved.ID)},
+		}
+		for _, w := range saved.Warnings {
+			summary += "; warning: " + w.Message
+			if w.Code == "fields_not_on_a_page" {
+				fieldID := "<field_id>"
+				if len(w.FieldIDs) > 0 {
+					fieldID = w.FieldIDs[0]
+				}
+				crumbs = append(crumbs, envelope.Breadcrumb{Action: "put a field on a section",
+					Cmd: fmt.Sprintf("haij forms fields update %s --form-id %s --page-id <page_id>", fieldID, saved.ID)})
+			}
+		}
+		b, _ := envelope.Render(envelope.Success(saved, summary, crumbs))
 		fmt.Fprintln(stdout, string(b))
 		return 0
 	}
-	fmt.Fprintf(stdout, "Updated form %s\n", form.ID)
-	renderFormDetail(stdout, form)
+	for _, w := range saved.Warnings {
+		fmt.Fprintf(stderr, "warning: %s (%s)\n", cmdutil.TerminalSafe(w.Message), cmdutil.TerminalSafe(w.Code))
+	}
+	fmt.Fprintln(stdout, summary)
+	renderFormDetail(stdout, &saved.Form)
 	return 0
 }
 
@@ -1160,7 +1177,10 @@ Subcommands:
             --locale, one of the form's languages (default: the language its
             title is read in, get's write_locale); "" removes that
             language's text. get shows every language's texts and the
-            form's sections
+            form's sections. Fields on no section of a form in the
+            Sections layout (display mode hybrid) that has sections are
+            never shown to visitors: a warning (fields_not_on_a_page) names
+            them, on stderr and in data.warnings
   fields    List, add, update and remove a form's fields (haij forms fields --help)
   pages     List, add, update and remove a form's sections (haij forms pages --help)
 

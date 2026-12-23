@@ -1168,7 +1168,7 @@ var catalog = []Command{
 			profileFlag,
 			jsonFlag,
 		},
-		Summary:    "Change a form's texts in --locale (one of its languages; default the language its title is read in; \"\" removes that language's text), display mode or --save-progress-on-device[=false] (\"Save and continue later\"; left out, the stored value stays), in any status; status changes go through publish, archive and restore.",
+		Summary:    "Change a form's texts in --locale (one of its languages; default the language its title is read in; \"\" removes that language's text), display mode or --save-progress-on-device[=false] (\"Save and continue later\"; left out, the stored value stays), in any status; status changes go through publish, archive and restore. data.warnings: a switch to hybrid on a form with sections answers [{code: fields_not_on_a_page, message, count, field_ids}] for the fields on none, which visitors never see; [] otherwise.",
 		Effect:     EffectWrite,
 		Idempotent: true,
 		Args:       []Arg{{Name: "id", Required: true}},

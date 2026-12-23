@@ -436,16 +436,43 @@ type FormUpdateInput struct {
 	SaveProgressOnDevice *bool `json:"save_progress_on_device,omitempty"`
 }
 
+// FormWarning is something haij says about a form it saved, e.g.
+// fields_not_on_a_page: the form is hybrid, has pages, and Count fields
+// (FieldIDs) are on none, so visitors never see them (haij#2768). A field
+// write answers FieldWarning, which has no count and no ids.
+type FormWarning struct {
+	Code     string   `json:"code"`
+	Message  string   `json:"message"`
+	Count    int      `json:"count"`
+	FieldIDs []string `json:"field_ids"`
+}
+
+// SavedForm is a form update's answer: the form, and haij's warnings
+// about it ([] when there are none or the server sends none).
+type SavedForm struct {
+	Form
+	Warnings []FormWarning `json:"warnings"`
+}
+
 // UpdateForm patches a form's title, description or display mode.
-func (c *Client) UpdateForm(ctx context.Context, id string, in FormUpdateInput) (*Form, error) {
+func (c *Client) UpdateForm(ctx context.Context, id string, in FormUpdateInput) (*SavedForm, error) {
 	body := map[string]any{"form": in}
 	var wrap struct {
-		Data Form `json:"data"`
+		Data     Form          `json:"data"`
+		Warnings []FormWarning `json:"warnings"`
 	}
 	if err := c.do(ctx, "PATCH", "/api/v1/forms/"+url.PathEscape(id), nil, body, "", &wrap); err != nil {
 		return nil, err
 	}
-	return &wrap.Data, nil
+	if wrap.Warnings == nil {
+		wrap.Warnings = []FormWarning{}
+	}
+	for i := range wrap.Warnings {
+		if wrap.Warnings[i].FieldIDs == nil {
+			wrap.Warnings[i].FieldIDs = []string{}
+		}
+	}
+	return &SavedForm{Form: wrap.Data, Warnings: wrap.Warnings}, nil
 }
 
 // FormField is one field of a form. The API accepts placeholder and

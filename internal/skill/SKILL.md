@@ -388,7 +388,11 @@ to a `hybrid` form takes in every field that is on none; a later one starts
 empty. On a `hybrid` form that has sections, a field added without
 `--page-id` (or taken off with `fields update --no-page`) is saved but
 visitors never see it: haij answers a `field_not_on_a_page` warning, printed
-on stderr and in `data.warnings` (and the summary) with `--json`. Each field
+on stderr and in `data.warnings` (and the summary) with `--json`. A switch to
+`hybrid` on a form with sections (`forms update --display-mode hybrid`, MCP
+`haij_update_form`) answers `warnings` `[{code: fields_not_on_a_page, message,
+count, field_ids}]` for the fields on none, and `[]` otherwise: put each one
+on a section with `fields update --page-id`. Each field
 carries `form_page_id`; a field in a columns or repeater field is on its
 container's section, and takes no `--page-id` of its own (422).
 

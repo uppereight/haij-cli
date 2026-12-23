@@ -442,11 +442,11 @@ func handleUpdateForm(ctx context.Context, c *client.Client, args map[string]any
 		return nil, &codedError{code: "validation_failed", status: 422,
 			message: "nothing to update: give a text (title, description, submit_button_label, …), display_mode or save_progress_on_device"}
 	}
-	form, err := c.UpdateForm(ctx, id, in)
+	saved, err := c.UpdateForm(ctx, id, in)
 	if err != nil {
 		return nil, wrapAPIError(err)
 	}
-	return successResult(form), nil
+	return successResult(saved), nil
 }
 
 func handlePublishForm(ctx context.Context, c *client.Client, args map[string]any) (any, error) {

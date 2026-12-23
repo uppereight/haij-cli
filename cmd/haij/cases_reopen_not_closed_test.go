@@ -20,7 +20,9 @@ import (
 // 200 with the case either way (haij: Case#reopen). A case answered in
 // not_now or in_progress was therefore not closed and nothing changed,
 // and `haij cases reopen` must say so instead of "Reopened case …". A
-// closed case's next step is reopen, not close.
+// case answered in new may have been new before the call, so the
+// summary says only that it is open. A closed case's next step is
+// reopen, not close.
 func TestCasesReopenOfACaseThatWasNotClosed(t *testing.T) {
 	const id = "019250f0-1c2e-7000-8000-00000000ca5e"
 	var status atomic.Value // the status haij answers the case in
@@ -77,15 +79,20 @@ func TestCasesReopenOfACaseThatWasNotClosed(t *testing.T) {
 		}
 	}
 
-	// A case answered in new may have been reopened by this call.
+	// A case answered in new was reopened by this call, or was new before
+	// it: the answer is the same, so the summary claims neither (#103).
 	status.Store("new")
-	if env := cases("reopen", id); strings.Contains(env.Summary, "not closed") {
-		t.Errorf("reopen answered status new; summary = %q", env.Summary)
+	env := cases("reopen", id)
+	if strings.Contains(env.Summary, "not closed") || strings.Contains(strings.ToLower(env.Summary), "reopened") {
+		t.Errorf("reopen answered status new, which does not say whether the case was closed; summary = %q", env.Summary)
+	}
+	if want := "Case #7 " + id + " is open (status new)"; env.Summary != want {
+		t.Errorf("reopen answered status new; summary = %q, want %q", env.Summary, want)
 	}
 
 	// A closed case: the next step is reopen, and closing it again is none.
 	status.Store("done")
-	env := cases("close", id)
+	env = cases("close", id)
 	var reopen, closeAgain bool
 	for _, c := range env.Crumbs {
 		reopen = reopen || c.Cmd == "haij cases reopen "+id

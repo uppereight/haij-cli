@@ -327,9 +327,9 @@ func renderSiteSetup(out io.Writer, env *client.Env) {
 		fmt.Fprintln(out, "  (none)")
 	default:
 		tw := tabwriter.NewWriter(out, 2, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "  KIND\tMEASUREMENT_ID\tCATEGORY\tSOURCE")
+		fmt.Fprintln(tw, "  KIND\tMEASUREMENT_ID\tCATEGORY\tSOURCE\tSRC")
 		for _, t := range env.Tags {
-			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", safe(t.Kind), orDash(t.MeasurementID, "-"), safe(t.Category), safe(t.Source))
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n", safe(t.Kind), orDash(t.MeasurementID, "-"), safe(t.Category), safe(t.Source), orDash(t.Src, "-"))
 		}
 		_ = tw.Flush()
 	}
@@ -402,7 +402,8 @@ Subcommands:
           the company email layout exists) and the site setup: the company key
           (the loader's data-company-key), the sites forms may be framed on,
           whether the consent banner is on, and the tracking tags (kind, GA4
-          measurement ID, consent category, source)
+          measurement ID, consent category, source, and the address of the script a
+          custom_script tag loads)
   domains add <domain>
           Let the forms be embedded on a site (and its subdomains); a URL is
           stored as its bare host. Already listed: nothing changes. A list as

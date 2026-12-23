@@ -193,7 +193,7 @@ var catalog = []Command{
 	{
 		Name:       "haij env pull",
 		Flags:      []Flag{profileFlag, jsonFlag},
-		Summary:    "Print sanitized tenant config (api-key labels, plan, webhook endpoints, plugins) and setup state: the sending domain (status, blocker, whether campaigns can be sent), Reviews (review link and badge, when the app is on), email_layout_exists, and the site setup: company_key (the loader's data-company-key), allowed_domains (the sites forms may be framed on), consent (installed, enabled) and tags (kind, GA4 measurement_id, category, source).",
+		Summary:    "Print sanitized tenant config (api-key labels, plan, webhook endpoints, plugins) and setup state: the sending domain (status, blocker, whether campaigns can be sent), Reviews (review link and badge, when the app is on), email_layout_exists, and the site setup: company_key (the loader's data-company-key), allowed_domains (the sites forms may be framed on), consent (installed, enabled) and tags (kind, GA4 measurement_id, category, source, src: the script a custom_script tag loads, else null).",
 		Effect:     EffectRead,
 		Idempotent: true,
 	}, {
@@ -228,7 +228,7 @@ var catalog = []Command{
 			profileFlag,
 			jsonFlag,
 		},
-		Summary:    "Make the site load Google Analytics 4 with --measurement-id (POST /tracking_tags), under the analytics consent category. data is the tag {kind, measurement_id, category, source, added}; the same ID again changes nothing (or switches it on again), another adds a second tag. Changing or removing a tag is done in haij.",
+		Summary:    "Make the site load Google Analytics 4 with --measurement-id (POST /tracking_tags), under the analytics consent category. data is the tag {kind, measurement_id, category, source, src, added} (src is the script a custom_script tag loads, else null, so null here); the same ID again changes nothing (or switches it on again), another adds a second tag. Changing or removing a tag is done in haij.",
 		Effect:     EffectWrite,
 		Idempotent: true,
 	},

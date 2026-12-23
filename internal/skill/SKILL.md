@@ -148,10 +148,11 @@ setup" and "Tags"):
   banner. While `enabled` is false the site shows no banner, so a visitor
   cannot consent and a tag that waits for consent (Google Analytics) never
   fires; `env pull` says so in a `note:` line, and `--json` in the summary.
-- `tags`: `[{kind, measurement_id, category, source}]`, the tracking tags the
-  site loads (a disabled one is left out). `measurement_id` is the GA4 ID of a
+- `tags`: `[{kind, measurement_id, category, source, src}]`, the tracking tags
+  the site loads (a disabled one is left out). `measurement_id` is the GA4 ID of a
   `ga4` tag, `null` for any other kind; `source` is `tenant` for a tag set up
-  on the Tracking page, else the key of the app that adds it.
+  on the Tracking page, else the key of the app that adds it; `src` is the
+  address of the script a `custom_script` tag loads, else `null`.
 
 A haij older than these fields sends none of them (`null` in `--json`, "not
 reported" in the text).

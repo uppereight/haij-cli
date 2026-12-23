@@ -1966,6 +1966,9 @@ type EnvTag struct {
 	MeasurementID *string `json:"measurement_id"`
 	Category      string  `json:"category"`
 	Source        string  `json:"source"`
+	// Src is the address of the script a custom_script tag loads, nil for
+	// any other kind and for one that only fires a pixel (haij#2941).
+	Src *string `json:"src"`
 }
 
 // EnvPull fetches the sanitized tenant config snapshot — the network

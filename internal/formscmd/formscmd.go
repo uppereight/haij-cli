@@ -851,13 +851,13 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 		}
 		for _, w := range saved.Warnings {
 			summary += "; warning: " + w.Message
+			// No id of w.FieldIDs goes into the command: one may be inside
+			// a columns or repeater field, which takes no page of its own
+			// (422), and this answer does not say which are.
 			if w.Code == "fields_not_on_a_page" {
-				fieldID := "<field_id>"
-				if len(w.FieldIDs) > 0 {
-					fieldID = w.FieldIDs[0]
-				}
-				crumbs = append(crumbs, envelope.Breadcrumb{Action: "put a field on a section",
-					Cmd: fmt.Sprintf("haij forms fields update %s --form-id %s --page-id <page_id>", fieldID, saved.ID)})
+				crumbs = append(crumbs, envelope.Breadcrumb{
+					Action: "put a top-level field on a section (for a field inside a columns or repeater field, its container: parent_field_id in the field list)",
+					Cmd:    fmt.Sprintf("haij forms fields update <field_id> --form-id %s --page-id <page_id>", saved.ID)})
 			}
 		}
 		b, _ := envelope.Render(envelope.Success(saved, summary, crumbs))
@@ -866,6 +866,9 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 	}
 	for _, w := range saved.Warnings {
 		fmt.Fprintf(stderr, "warning: %s (%s)\n", cmdutil.TerminalSafe(w.Message), cmdutil.TerminalSafe(w.Code))
+		if len(w.FieldIDs) > 0 {
+			fmt.Fprintf(stderr, "  field_ids: %s\n", cmdutil.TerminalSafe(strings.Join(w.FieldIDs, ", ")))
+		}
 	}
 	fmt.Fprintln(stdout, summary)
 	renderFormDetail(stdout, &saved.Form)
@@ -1179,8 +1182,11 @@ Subcommands:
             language's text. get shows every language's texts and the
             form's sections. Fields on no section of a form in the
             Sections layout (display mode hybrid) that has sections are
-            never shown to visitors: a warning (fields_not_on_a_page) names
-            them, on stderr and in data.warnings
+            never shown to visitors: an update that sends --display-mode
+            hybrid can answer a warning about them (fields_not_on_a_page),
+            also when the form is hybrid already. It is printed on stderr
+            with their ids; with --json, read the ids in
+            data.warnings[].field_ids
   fields    List, add, update and remove a form's fields (haij forms fields --help)
   pages     List, add, update and remove a form's sections (haij forms pages --help)
 

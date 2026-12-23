@@ -169,7 +169,8 @@ setup" and "Tags"):
   enough; `false`: the consent loader, first in `<head>`. `reason` is
   `no_rows`, `no_scan`, `theme_snippets`, `unconfirmed` or `managed_only`; the
   last three keys come from the cookie scan it rests on and are `null` without
-  one. `loader` is `null` when haij gives no advice.
+  one. `loader` is `null` without the Consent app, where the plain async
+  `loader.js` is the only snippet, and from a haij older than the key.
 - `tags`: `[{kind, measurement_id, category, source, src, edit_url,
   rules_count, rules_url}]`, the tracking tags
   the site loads (a disabled one is left out). `measurement_id` is the GA4 ID of a
@@ -416,13 +417,16 @@ to a `hybrid` form takes in every field that is on none; a later one starts
 empty. On a `hybrid` form that has sections, a field added without
 `--page-id` (or taken off with `fields update --no-page`) is saved but
 visitors never see it: haij answers a `field_not_on_a_page` warning, printed
-on stderr and in `data.warnings` (and the summary) with `--json`. A switch to
-`hybrid` on a form with sections (`forms update --display-mode hybrid`, MCP
-`haij_update_form`) answers `warnings` `[{code: fields_not_on_a_page, message,
-count, field_ids}]` for the fields on none, and `[]` otherwise: put each one
-on a section with `fields update --page-id`. Each field
-carries `form_page_id`; a field in a columns or repeater field is on its
-container's section, and takes no `--page-id` of its own (422).
+on stderr and in `data.warnings` (and the summary) with `--json`. An update
+that sends `hybrid` (`forms update --display-mode hybrid`, MCP
+`haij_update_form`), also on a form that is `hybrid` already, can answer
+`warnings` `[{code: fields_not_on_a_page, message, count, field_ids}]` when
+the form has sections and fields on none, and `[]` otherwise. With `--json`,
+read the fields' ids in `data.warnings[].field_ids`. Put each top-level one on
+a section with `fields update --page-id`. `field_ids` can also hold fields
+inside a columns or repeater field: such a field is on its container's section
+and takes no `--page-id` of its own (422), so move the container, its
+`parent_field_id` in `fields list --json`. Each field carries `form_page_id`.
 
 `pages remove` refuses a section that still has fields (`invalid_state`, exit
 1): move them first. MCP: `haij_list_pages`, `haij_add_page`,

@@ -30,7 +30,9 @@ const (
 	formWarnNone  = `,"warnings":[]`
 	formWarnNoKey = ``
 
-	formWarnCrumb = "haij forms fields update x1 --form-id f1 --page-id <page_id>"
+	// The answer does not say which fields sit inside a container, and
+	// those take no page of their own, so the command names no field.
+	formWarnCrumb = "haij forms fields update <field_id> --form-id f1 --page-id <page_id>"
 )
 
 // formWarnItem is the item of formWarnSome as decoded JSON.

@@ -187,6 +187,9 @@ func runGet(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode 
 	}
 	fmt.Fprintf(stdout, "id:           %s\nname:         %s\nstatus:       %s\ntrigger_type: %s\n",
 		wf.ID, wf.Name, wf.Status, wf.TriggerType)
+	if wf.EditURL != "" {
+		fmt.Fprintf(stdout, "edit_url:     %s\n", cmdutil.TerminalSafe(wf.EditURL))
+	}
 	return 0
 }
 
@@ -270,6 +273,9 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	}
 	replay.Note(stderr)
 	fmt.Fprintf(stdout, "Created workflow %s — %q (status=%s)\n", wf.ID, wf.Name, wf.Status)
+	if wf.EditURL != "" {
+		fmt.Fprintf(stdout, "Add its steps and publish it in haij: %s\n", cmdutil.TerminalSafe(wf.EditURL))
+	}
 	return 0
 }
 

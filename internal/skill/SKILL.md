@@ -122,6 +122,22 @@ haij link --profile prod
 haij env pull --json > .env.haij.json
 ```
 
+Each of `plugins` has `settings_url`, the app's settings page in haij, and
+`setup_complete` with `setup_url`, the page where its setup is done.
+`setup_complete: null` means haij does not judge that app's setup, not that it
+is missing: say nothing about it. `false` means a person finishes it at
+`setup_url`. These pages, and those of the tags below, are for Owners and
+Admins.
+
+`warnings` is haij's advice about the setup, `[{code, message, count,
+scanned_at, url}]`, e.g. `script_loaded_twice` (the site's own HTML loads a
+tracker that haij loads too, so it runs before the visitor's consent choice).
+Show `message` as it is: it ends with the address in `url`, so do not add that
+again. `count` is a number of hosts, not of trackers. An empty list is no
+all-clear: never tell a person that the setup has no problems because of it.
+`env pull` prints each as `warning: <message>` on stderr, and `--json` adds it
+to the summary.
+
 `data` also says how far the workspace is set up for email:
 
 - `sending_domain`: `{domain, status, blocker, campaigns}`. `domain` is the
@@ -148,13 +164,26 @@ setup" and "Tags"):
   banner. While `enabled` is false the site shows no banner, so a visitor
   cannot consent and a tag that waits for consent (Google Analytics) never
   fires; `env pull` says so in a `note:` line, and `--json` in the summary.
-- `tags`: `[{kind, measurement_id, category, source}]`, the tracking tags the
-  site loads (a disabled one is left out). `measurement_id` is the GA4 ID of a
+- `loader`: `{async, reason, scanned_at, pre_consent, managed_in_html}`, which
+  loader script the site needs. `async: true`: the plain async `loader.js` is
+  enough; `false`: the consent loader, first in `<head>`. `reason` is
+  `no_rows`, `no_scan`, `theme_snippets`, `unconfirmed` or `managed_only`; the
+  last three keys come from the cookie scan it rests on and are `null` without
+  one. `loader` is `null` without the Consent app, where the plain async
+  `loader.js` is the only snippet, and from a haij older than the key.
+- `tags`: `[{kind, measurement_id, category, source, src, edit_url,
+  rules_count, rules_url}]`, the tracking tags
+  the site loads (a disabled one is left out). `measurement_id` is the GA4 ID of a
   `ga4` tag, `null` for any other kind; `source` is `tenant` for a tag set up
-  on the Tracking page, else the key of the app that adds it.
+  on the Tracking page, else the key of the app that adds it; `src` is the
+  address of the script a `custom_script` tag loads, else `null`; `edit_url` is
+  the page where the tag is changed; `rules_count` is how many event rules it
+  has and `rules_url` the page that adds one, both `null` for a tag an app adds
+  and for a kind that sends no events.
 
 A haij older than these fields sends none of them (`null` in `--json`, "not
-reported" in the text).
+reported" in the text). `warnings` is `[]` then, and a missing `loader` or
+`setup_complete` prints no line or `-`.
 
 #### Set up the site: domains, the consent banner, GA4
 
@@ -182,8 +211,9 @@ haij env pull                                     # check: Site setup and Tags
 - `tags add` sets a GA4 tag only (`--kind ga4`, the default) under the
   `analytics` consent category: with the banner on it loads once a visitor
   allows analytics. The same ID again changes nothing (`added: false`, or a
-  tag switched off is on again); another ID adds a second tag. Changing or
-  removing a tag is done in haij.
+  tag switched off is on again); another ID adds a second tag. `data` is the
+  tag as `env pull` lists it, with `added`. Changing or removing a tag is done
+  in haij, at its `edit_url`; its event rules are added at `rules_url`.
 - None of them derives an Idempotency-Key (haij answers a repeat by itself);
   `--idempotency-key` is sent when given. MCP: `haij_add_allowed_domain`,
   `haij_remove_allowed_domain`, `haij_enable_consent`, `haij_add_ga4_tag`.
@@ -387,9 +417,16 @@ to a `hybrid` form takes in every field that is on none; a later one starts
 empty. On a `hybrid` form that has sections, a field added without
 `--page-id` (or taken off with `fields update --no-page`) is saved but
 visitors never see it: haij answers a `field_not_on_a_page` warning, printed
-on stderr and in `data.warnings` (and the summary) with `--json`. Each field
-carries `form_page_id`; a field in a columns or repeater field is on its
-container's section, and takes no `--page-id` of its own (422).
+on stderr and in `data.warnings` (and the summary) with `--json`. An update
+that sends `hybrid` (`forms update --display-mode hybrid`, MCP
+`haij_update_form`), also on a form that is `hybrid` already, can answer
+`warnings` `[{code: fields_not_on_a_page, message, count, field_ids}]` when
+the form has sections and fields on none, and `[]` otherwise. With `--json`,
+read the fields' ids in `data.warnings[].field_ids`. Put each top-level one on
+a section with `fields update --page-id`. `field_ids` can also hold fields
+inside a columns or repeater field: such a field is on its container's section
+and takes no `--page-id` of its own (422), so move the container, its
+`parent_field_id` in `fields list --json`. Each field carries `form_page_id`.
 
 `pages remove` refuses a section that still has fields (`invalid_state`, exit
 1): move them first. MCP: `haij_list_pages`, `haij_add_page`,
@@ -455,6 +492,13 @@ haij workflows destroy <workflow_id>
 # Trigger a manual run; --idempotency-key auto-generated if omitted
 haij workflows run <workflow_id> --payload "$(cat payload.json)"
 ```
+
+Every workflow in `list`, `get`, `create`, `update` and `unpublish --json` has
+`edit_url`: its page in haij, where a person adds its steps and publishes it,
+since the API does neither. Hand it on after a create; `get` and `create`
+print it without `--json` too. Over MCP, `haij_list_workflows`,
+`haij_get_workflow` and `haij_create_workflow` answer it as well; renaming and
+deleting have no tool.
 
 ### `templates` — email templates
 
@@ -914,7 +958,8 @@ haij mcp tools --json
 Tools: forms (`haij_list_forms`, `haij_get_form`, `haij_create_form`,
 `haij_update_form`, `haij_publish_form`), form fields (`haij_list_fields`, `haij_add_field`,
 `haij_update_field`, `haij_remove_field`), entries (`haij_list_entries`, `haij_get_entry`, `haij_create_entry`),
-`haij_run_workflow`, `haij_search`, email templates (`haij_list_templates`,
+workflows (`haij_list_workflows`, `haij_get_workflow`, `haij_create_workflow`,
+`haij_run_workflow`), `haij_search`, email templates (`haij_list_templates`,
 `haij_get_template`, `haij_preview_template`, `haij_create_template`), editing
 a draft template (`haij_update_template`, `haij_add_template_block`,
 `haij_update_template_block`, `haij_remove_template_block`,

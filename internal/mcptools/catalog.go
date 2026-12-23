@@ -45,7 +45,8 @@ type Payload struct {
 }
 
 // TOOL_NAMES is the curated surface: the 8 tools of spec 30 Phase 4
-// with form fields (#34) after the form tools, then email templates
+// with form fields (#34) after the form tools and the workflow list, get
+// and create (#111) before the run, then email templates
 // (haij#1070) with the draft-editing tools (haij#2582), contacts
 // (haij#1071) with tagging (haij#2605), support cases (#100) and the workspace reads env,
 // brand and email layout (#49). Its order
@@ -70,6 +71,9 @@ var TOOL_NAMES = []string{
 	"haij_list_entries",
 	"haij_get_entry",
 	"haij_create_entry",
+	"haij_list_workflows",
+	"haij_get_workflow",
+	"haij_create_workflow",
 	"haij_run_workflow",
 	"haij_search",
 	"haij_list_templates",
@@ -167,7 +171,7 @@ var tools = []Tool{
 		Name:        "haij_update_form",
 		Title:       "Update form",
 		Annotations: Annotations{Title: "Update form", IdempotentHint: true, OpenWorldHint: true},
-		Description: "Changes a form's texts (title, description, submit_button_label, success_title, success_message, back_button_label, next_button_label, respondent_confirmation_message, save_progress_button_label) in locale, one of the form's languages (the others keep theirs; \"\" removes that language's own text; title is never blank), its display mode or \"Save and continue later\" (save_progress_on_device), in any status; only the arguments given change. Status changes go through haij_publish_form (and, for archive, restore and unpublish, haij forms in the CLI). Fields change through haij_add_field, haij_update_field and haij_remove_field.",
+		Description: "Changes a form's texts (title, description, submit_button_label, success_title, success_message, back_button_label, next_button_label, respondent_confirmation_message, save_progress_button_label) in locale, one of the form's languages (the others keep theirs; \"\" removes that language's own text; title is never blank), its display mode or \"Save and continue later\" (save_progress_on_device), in any status; only the arguments given change. Status changes go through haij_publish_form (and, for archive, restore and unpublish, haij forms in the CLI). Fields change through haij_add_field, haij_update_field and haij_remove_field. The answer carries warnings: a call that sends display_mode hybrid, also on a form that is hybrid already, can answer [{code: fields_not_on_a_page, message, count, field_ids}] when the form has sections and fields on none, which visitors never see; [] otherwise. Put each top-level field on a section with haij_update_field form_page_id. field_ids can also hold fields inside a columns or repeater field: those take no form_page_id of their own (422), so move their container (parent_field_id in haij_list_fields) instead.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["form_id"],
@@ -408,6 +412,51 @@ var tools = []Tool{
 				"form_id":     {"type": "string", "description": "Form uuid (v7)."},
 				"data":        {"type": "object", "description": "Map of field_id → submitted value."},
 				"external_id": {"type": "string", "maxLength": 255, "description": "Optional retry key: folded into the request's Idempotency-Key with form_id and data. Not stored by haij."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_list_workflows",
+		Title:       "List workflows",
+		Annotations: Annotations{Title: "List workflows", ReadOnlyHint: true, IdempotentHint: true},
+		Description: "Lists the active tenant's workflows: id, name, status (draft or published), trigger_type, form_id and edit_url. edit_url is the workflow's page in haij, for a person: its steps are added and it is published there, since the API does neither. Cursor pagination — pass next_cursor as cursor for the next page.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"properties": {
+				"cursor": {"type": "string", "description": "Opaque cursor returned from the previous page."},
+				"limit":  {"type": "integer", "minimum": 1, "maximum": 100, "description": "Page size (1..100)."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_get_workflow",
+		Title:       "Get workflow",
+		Annotations: Annotations{Title: "Get workflow", ReadOnlyHint: true, IdempotentHint: true},
+		Description: "Returns one workflow: id, name, status (draft or published), trigger_type, form_id and edit_url. Its steps are not in the answer. edit_url is its page in haij, for a person: the steps are added and the workflow is published there, since the API does neither.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["workflow_id"],
+			"properties": {
+				"workflow_id": {"type": "string", "description": "Workflow uuid (v7)."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	{
+		Name:        "haij_create_workflow",
+		Title:       "Create workflow",
+		Annotations: Annotations{Title: "Create workflow", OpenWorldHint: true},
+		Description: "Creates a workflow as a draft with no steps, so it does nothing yet. Hand edit_url in the answer to a person: it is the workflow's page in haij, where its steps are added and where it is published, since the API does neither. The call sends an Idempotency-Key derived from its arguments, or idempotency_key when given: the same call within 24 hours returns the first workflow, marked as a replay, and creates no other.",
+		InputSchema: json.RawMessage(`{
+			"type": "object",
+			"required": ["name", "trigger_type"],
+			"properties": {
+				"name":            {"type": "string", "minLength": 1},
+				"trigger_type":    {"type": "string", "minLength": 1, "description": "What starts the workflow, e.g. form_submission, schedule or page_event; fixed at creation."},
+				"form_id":         {"type": "string", "description": "Form uuid (v7) the workflow belongs to, for a form trigger."},
+				"idempotency_key": {"type": "string", "maxLength": 255, "description": "Sent as the Idempotency-Key instead of the derived one."}
 			},
 			"additionalProperties": false
 		}`),
@@ -902,7 +951,7 @@ var tools = []Tool{
 		Name:        "haij_get_env",
 		Title:       "Get workspace configuration",
 		Annotations: Annotations{Title: "Get workspace configuration", ReadOnlyHint: true, IdempotentHint: true},
-		Description: "Returns the workspace's developer configuration, with no secret in it: plan, API keys (label and prefix only), webhooks (no signing secret), installed plugins, the sending domain and whether campaigns can be sent, Reviews, email_layout_exists, and what a site that embeds haij needs: company_key (the loader script's data-company-key, not a secret), allowed_domains (the sites forms may be framed on; empty, no outside site can frame them, and a form framed elsewhere shows blank), consent {installed, enabled} (the cookie banner; while it is not enabled a visitor cannot consent, so a tag that waits for consent never fires) and tags [{kind, measurement_id (GA4 only, else null), category, source}], the tracking tags the site loads. Change them with haij_add_allowed_domain, haij_remove_allowed_domain, haij_enable_consent and haij_add_ga4_tag; the rest is done in haij. Same data as haij env pull.",
+		Description: "Returns the workspace's developer configuration, with no secret in it: plan, API keys (label and prefix only), webhooks (no signing secret), installed plugins (each with settings_url, setup_complete and setup_url: setup_complete null means haij does not judge that app's setup, not that it is missing; false means a person finishes it at setup_url), the sending domain and whether campaigns can be sent, Reviews, email_layout_exists, and what a site that embeds haij needs: company_key (the loader script's data-company-key, not a secret), allowed_domains (the sites forms may be framed on; empty, no outside site can frame them, and a form framed elsewhere shows blank), consent {installed, enabled} (the cookie banner; while it is not enabled a visitor cannot consent, so a tag that waits for consent never fires), loader {async, reason, scanned_at, pre_consent, managed_in_html} (which loader script the site needs: async true, the plain async loader.js is enough; false, the consent loader, first in <head>; null without the Consent app, where the plain async loader.js is the only snippet, and from a haij older than the key) and tags [{kind, measurement_id (GA4 only, else null), category, source, src (the script a custom_script tag loads, else null), edit_url (where the tag is changed), rules_count (its event rules, null for a tag that takes none) and rules_url (the page that adds one)}], the tracking tags the site loads. The pages are for Owners and Admins. warnings [{code, message, count, scanned_at, url}] is haij's advice about the setup, e.g. script_loaded_twice: show message as it is, it ends with the address in url; count is a number of hosts, not of trackers; an empty list is no all-clear. Change them with haij_add_allowed_domain, haij_remove_allowed_domain, haij_enable_consent and haij_add_ga4_tag; the rest is done in haij. Same data as haij env pull.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"properties": {},
@@ -955,7 +1004,7 @@ var tools = []Tool{
 		Name:        "haij_add_ga4_tag",
 		Title:       "Add a Google Analytics 4 tag",
 		Annotations: Annotations{Title: "Add a Google Analytics 4 tag", IdempotentHint: true, OpenWorldHint: true},
-		Description: "Makes the site load Google Analytics 4 with the measurement ID, under the analytics consent category: with the consent banner on, it loads once a visitor allows analytics. structuredContent is the tag {kind, measurement_id, category, source, added}; added is false when the workspace had a GA4 tag of its own with that ID (nothing changed, or it was switched on again). Another ID adds a second tag; it does not replace the first. A value that is not a GA4 measurement ID is validation_failed. Changing or removing a tag is done in haij.",
+		Description: "Makes the site load Google Analytics 4 with the measurement ID, under the analytics consent category: with the consent banner on, it loads once a visitor allows analytics. structuredContent is the tag {kind, measurement_id, category, source, src, edit_url, rules_count, rules_url, added}; src is the script a custom_script tag loads, else null, so null here; edit_url is the page where the tag is changed and rules_url the one that adds an event rule, both for Owners and Admins; rules_count is how many rules it has; added is false when the workspace had a GA4 tag of its own with that ID (nothing changed, or it was switched on again). Another ID adds a second tag; it does not replace the first. A value that is not a GA4 measurement ID is validation_failed. Changing or removing a tag is done in haij.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["measurement_id"],

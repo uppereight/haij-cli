@@ -42,9 +42,9 @@ func TestEnvPull_SiteSetup(t *testing.T) {
 		"  company_key:     pk_acme_123\n",
 		"  allowed_domains: shop.acme.com, acme.se\n",
 		"  consent:         enabled (the site shows the cookie banner)\n",
-		"Tags:\n  KIND        MEASUREMENT_ID  CATEGORY   SOURCE\n",
-		"  ga4         G-1A2BCD345E    analytics  tenant\n",
-		"  meta_pixel  -               marketing  meta\n",
+		"Tags:\n  KIND        MEASUREMENT_ID  CATEGORY   SOURCE  SRC  RULES  EDIT_URL\n",
+		"  ga4         G-1A2BCD345E    analytics  tenant  -    -      -\n",
+		"  meta_pixel  -               marketing  meta    -    -      -\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("text dump lacks %q:\n%s", want, out)

@@ -32,7 +32,7 @@
 //
 // `tools/list` mirrors mcptools.All() — every curated tool, or only the
 // read-only ones when the server runs with ReadOnly.
-// The legacy 7 workflow-CRUD names are NOT in the live catalogue;
+// The 4 names in LegacyToolNames are NOT in the live catalogue;
 // any `tools/call` against one of them returns the friendly
 // `tool_deprecated` payload from DeprecationFor.
 package mcpserve
@@ -79,19 +79,21 @@ var (
 	ServerVersion = "dev"
 )
 
-// LegacyToolNames is the 7-tool workflow-CRUD surface that pre-dates
-// the curated catalogue. Each name in this list is rejected by
+// LegacyToolNames is what stays retired of the 7-tool workflow-CRUD
+// surface that pre-dates the curated catalogue; list, get and create
+// are curated tools again (#111). Each name in this list is rejected by
 // `tools/call` with a `tool_deprecated` payload pointing at the
 // migration target. Spec 30 tests #48, #49.
 var LegacyToolNames = []string{
 	"haij_introspect_company",
 	"haij_list_workflow_schemas",
-	"haij_list_workflows",
-	"haij_get_workflow",
-	"haij_create_workflow",
 	"haij_update_workflow",
 	"haij_delete_workflow",
 }
+
+// workflowWritesHint says where the workflow writes without an MCP tool
+// are done.
+const workflowWritesHint = "MCP lists, reads, creates and runs workflows; renaming (`haij workflows update`, PATCH /api/v1/workflows/{id}) and deleting (`haij workflows destroy`, DELETE /api/v1/workflows/{id}) are done in the CLI or over REST."
 
 // migrationHints maps each legacy tool name to its replacement in the
 // curated surface, with a one-line rationale. The text becomes the
@@ -102,11 +104,8 @@ var migrationHints = map[string]struct {
 }{
 	"haij_introspect_company":    {"haij_search", "Use haij_search with no `types` filter to discover forms, entries, and workflows."},
 	"haij_list_workflow_schemas": {"haij_search", "Use haij_search with types=[\"workflow\"] to discover workflows."},
-	"haij_list_workflows":        {"haij_search", "Use haij_search with types=[\"workflow\"]; pagination + filters live there."},
-	"haij_get_workflow":          {"haij_search", "Workflow inspection moved to the Workflows REST API; query via haij_search to find the id."},
-	"haij_create_workflow":       {"REST /api/v1/workflows", "Workflow authoring is REST-only — the curated MCP surface only exposes haij_run_workflow."},
-	"haij_update_workflow":       {"REST /api/v1/workflows", "Workflow authoring is REST-only — the curated MCP surface only exposes haij_run_workflow."},
-	"haij_delete_workflow":       {"REST /api/v1/workflows", "Workflow authoring is REST-only — the curated MCP surface only exposes haij_run_workflow."},
+	"haij_update_workflow":       {"REST /api/v1/workflows", workflowWritesHint},
+	"haij_delete_workflow":       {"REST /api/v1/workflows", workflowWritesHint},
 }
 
 // IsLegacyToolName returns true if name was in the pre-spec-30 surface.

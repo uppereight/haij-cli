@@ -53,6 +53,24 @@ func formNextStepLimited() []formNextStepCommand {
 	}
 }
 
+// formNextStepOthers are the forms commands that call haij and make no
+// form.
+func formNextStepOthers() []formNextStepCommand {
+	return append(formNextStepWrites(), []formNextStepCommand{
+		{"list", []string{"list"}, "GET /api/v1/forms"},
+		{"get", []string{"get", "f1"}, "GET /api/v1/forms/f1"},
+		{"publish", []string{"publish", "f1"}, "POST /api/v1/forms/f1/publication"},
+		{"unpublish", []string{"unpublish", "f1"}, "DELETE /api/v1/forms/f1/publication"},
+		{"archive", []string{"archive", "f1"}, "POST /api/v1/forms/f1/archival"},
+		{"restore", []string{"restore", "f1"}, "DELETE /api/v1/forms/f1/archival"},
+		{"delete", []string{"delete", "f1", "--yes"}, "POST /api/v1/forms/f1/deletion"},
+		{"fields list", []string{"fields", "list", "--form-id", "f1"}, "GET /api/v1/forms/f1/fields"},
+		{"pages list", []string{"pages", "list", "--form-id", "f1"}, "GET /api/v1/forms/f1/pages"},
+		{"pages add", []string{"pages", "add", "--form-id", "f1", "--title", "Two"}, "POST /api/v1/forms/f1/pages"},
+		{"pages update", []string{"pages", "update", "p1", "--form-id", "f1", "--title", "Two"}, "PATCH /api/v1/forms/f1/pages/p1"},
+	}...)
+}
+
 // formNextStepBody is haij's error answer; details is left out when nil.
 func formNextStepBody(t *testing.T, code, message string, details map[string]any) string {
 	t.Helper()
@@ -211,5 +229,40 @@ func TestFormNextStepLimitJSON(t *testing.T) {
 				formNextStepCrumb("list forms", "haij forms list"),
 			})
 		})
+	}
+}
+
+// formNextStepInvalid are haij's two kinds of 422: a rejected value, with
+// the fields in details, and a state that does not allow the change.
+func formNextStepInvalid(t *testing.T) map[string]string {
+	t.Helper()
+	return map[string]string{
+		"validation_failed": formNextStepBody(t, "validation_failed", "Validation failed", map[string]any{"title": []any{"can't be blank"}}),
+		"invalid_state":     formNextStepBody(t, "invalid_state", "The form's state does not allow this.", nil),
+	}
+}
+
+// TestFormNextStepInvalidCreateJSON: running forms create again with
+// another payload is the next step after its own 422.
+func TestFormNextStepInvalidCreateJSON(t *testing.T) {
+	c := formNextStepLimited()[0] // create
+	for code, body := range formNextStepInvalid(t) {
+		t.Run(code, func(t *testing.T) {
+			formNextStepCheckJSON(t, c, http.StatusUnprocessableEntity, body, 1, []any{
+				formNextStepCrumb("fix payload and retry", "haij forms create --title <non-empty>"),
+			})
+		})
+	}
+}
+
+// TestFormNextStepInvalidOthersJSON (#129): a 422 on any other forms
+// command suggests nothing, least of all making a form.
+func TestFormNextStepInvalidOthersJSON(t *testing.T) {
+	for _, c := range formNextStepOthers() {
+		for code, body := range formNextStepInvalid(t) {
+			t.Run(c.name+" "+code, func(t *testing.T) {
+				formNextStepCheckJSON(t, c, http.StatusUnprocessableEntity, body, 1, []any{})
+			})
+		}
 	}
 }

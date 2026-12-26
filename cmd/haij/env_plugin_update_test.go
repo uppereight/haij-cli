@@ -213,3 +213,15 @@ func TestEnvPluginUpdateTextNoAddress(t *testing.T) {
 		t.Errorf("line = %q, want %q", line, want)
 	}
 }
+
+// TestEnvPluginUpdateTextSetUpApp: an app whose setup is done gets its
+// line too, and none about its setup.
+func TestEnvPluginUpdateTextSetUpApp(t *testing.T) {
+	out := envUpdatePull(t, `{"key":"ads","name":"Ads","version":2,"installed_at":"2026-04-02T12:00:00Z","settings_url":"`+envUpdateApps+`ads/settings","setup_complete":true,"setup_url":"`+envUpdateAdsSetup+`","new_version_waiting":true,"new_version_url":"`+envUpdateAdsURL+`"}`)
+	if line, want := envUpdateLine(t, out), "  Ads: an update waits for an Owner or Admin; install or approve it at "+envUpdateAdsURL; line != want {
+		t.Errorf("line = %q, want %q", line, want)
+	}
+	if strings.Contains(out, "setup is not done") {
+		t.Errorf("the output says that a finished setup is not done:\n%s", out)
+	}
+}

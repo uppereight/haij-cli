@@ -322,7 +322,7 @@ haij forms fields add --form-id <form_id> --type calculated --label "Total" \
 haij forms fields update <field_id> --form-id <form_id> --required false
 haij forms fields remove <field_id> --form-id <form_id>
 # Texts in one language: --label --placeholder --hint --prompt --alt-text
-# --privacy-policy-label --body-html, written in --locale
+# --privacy-policy-label --body-html --consent-statement, written in --locale
 haij forms fields update <field_id> --form-id <form_id> --locale de \
   --label "Ihr Name" --placeholder "Max Mustermann"
 haij forms fields list --form-id <form_id> --locale de   # de's own texts; "-" where none
@@ -339,19 +339,21 @@ haij forms fields update <field_id> --form-id <form_id> --top-level
 Each field carries `placeholder` and `hint` beside `label` (read in the
 language of the form's title) and `translations`, every language's own texts
 (`label`, `placeholder`, `hint`, `prompt`, `alt_text`, `privacy_policy_label`,
-`body_html`, `add_row_label`). `fields add` and `fields update` write the texts given in
-`--locale`, one of the form's languages, as `forms update` does; `""` removes
-that language's text. A choice's labels per language are in
-`config.option_labels`; removing or renaming a choice drops its labels in
-every language. MCP: `haij_add_field` and `haij_update_field` take `locale`
-and the same texts; `haij_get_form` and `haij_list_fields` return the
-translations.
+`body_html`, `add_row_label`, `consent_statement`). `fields add` and
+`fields update` write the texts given in `--locale`, one of the form's
+languages, as `forms update` does; `""` removes that language's text.
+A choice's labels per language are in `config.option_labels`; removing or
+renaming a choice drops its labels in every language. MCP: `haij_add_field`
+and `haij_update_field` take `locale` and the same texts; `haij_get_form` and
+`haij_list_fields` return the translations.
 
 Field types: `short_text long_text name number email phone date
 multiple_choice dropdown checkbox radio consent file_upload rating
 likert_scale hidden calculated repeater`, plus layout types that collect nothing: `heading
 paragraph image divider spacer columns button`. `update --config`
-**replaces** the whole config, so send every key you want kept. `remove`
+**replaces** the whole config, so send every key you want kept. A consent
+field's config without `consent_kind` makes it `data_processing`, so an
+Email marketing field becomes a required one. `remove`
 is permanent and also deletes the field's child fields and the conditions
 that use it. A `calculated` field's `config.formula` uses `+ - * / ( )`,
 comparisons, `AND`, `OR` and `SUM MIN MAX ABS ROUND(x, n) IF(cond, a, b)`
@@ -362,6 +364,22 @@ required; a formula that does not parse or names no single such field is a
 422 on `config`. `add` is not keyed (two dividers are a normal form): pass
 `--idempotency-key` when a retry must not add a second field. Fields can
 change on a published form.
+
+**Consent fields.** A `consent` field also carries `consent_statement`, the
+sentence beside its box as the form's page shows it: one somebody wrote, else
+haij's own for its `config.consent_kind` (`data_processing`, the default, or
+`email_marketing`). `translations` has each language's own; `config` does not
+hold it. Write it with `--consent-statement`, in `--locale`; `""` removes that
+language's own. A sentence somebody wrote stays, in every language, when the
+kind changes, so send the new one with the new kind, once per language. MCP:
+`haij_add_field` and `haij_update_field` take `consent_statement`;
+`haij_update_field` refuses `config.consent_statement: null`, which would
+remove nothing: send `consent_statement: ""` with `locale`. The kind also
+decides whether the field is required: `data_processing` always is,
+`email_marketing` never; `--required` (MCP: `required`) does not change it.
+`haij_update_field` merges `config`: without `consent_kind` the field keeps
+its kind, while `consent_kind: null` or `"data_processing"` turns an Email
+marketing field into a required one.
 
 **Containers.** A `columns` or `repeater` field holds other fields: each
 carries `parent_field_id` (null at the top level) and `column_index` (its
@@ -991,7 +1009,8 @@ a draft template (`haij_update_template`, `haij_add_template_block`,
 `env pull`, `brand get` and `layout get`). The contacts tools need the
 key's `contacts` scope. Unlike `haij forms fields update --config`, the
 `haij_update_field` tool MERGES `config` into the field's current one (a key
-set to null is removed). `haij_remove_field` is destructive: it also deletes
+set to null is removed, except `consent_statement`, where null is refused:
+see Consent fields). `haij_remove_field` is destructive: it also deletes
 the field's child fields and the conditions that use it. The template-editing
 tools follow `templates update|blocks|locales` (drafts only; `position` alone on
 `haij_update_template_block` moves a block; `haij_remove_template_block` also

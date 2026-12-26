@@ -60,6 +60,12 @@ func handleUpdateField(ctx context.Context, c *client.Client, args map[string]an
 	if err != nil {
 		return nil, err
 	}
+	// The merge would drop the null, and a config without the key leaves
+	// the sentence as it is: success, and nothing removed (#124).
+	if v, sent := in.Config["consent_statement"]; sent && v == nil {
+		return nil, &codedError{code: "validation_failed", status: 422,
+			message: `config.consent_statement cannot be null: to remove a consent field's sentence in one language, send consent_statement: "" with the locale`}
+	}
 	if in.Config != nil {
 		// No single-field read exists: find the field in the list.
 		fields, err := c.ListFormFields(ctx, formID)
@@ -79,10 +85,11 @@ func handleUpdateField(ctx context.Context, c *client.Client, args map[string]an
 	}
 	if in.FieldType == nil && in.Label == nil && in.Required == nil && in.Position == nil &&
 		in.Placeholder == nil && in.Hint == nil && in.Prompt == nil && in.AltText == nil &&
-		in.PrivacyPolicyLabel == nil && in.BodyHTML == nil && in.AddRowLabel == nil && in.Config == nil &&
-		in.ParentFieldID == nil && !in.TopLevel && in.ColumnIndex == nil && in.FormPageID == nil && !in.NoPage {
+		in.PrivacyPolicyLabel == nil && in.BodyHTML == nil && in.AddRowLabel == nil &&
+		in.ConsentStatement == nil && in.Config == nil && in.ParentFieldID == nil && !in.TopLevel &&
+		in.ColumnIndex == nil && in.FormPageID == nil && !in.NoPage {
 		return nil, &codedError{code: "validation_failed", status: 422,
-			message: "nothing to update: give type, a text (label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html, add_row_label), required, position, parent_field_id, column_index, form_page_id or config"}
+			message: "nothing to update: give type, a text (label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html, add_row_label, consent_statement), required, position, parent_field_id, column_index, form_page_id or config"}
 	}
 	field, err := c.UpdateFormField(ctx, formID, fieldID, in)
 	if err != nil {
@@ -125,6 +132,7 @@ func fieldInput(args map[string]any) (client.FormFieldInput, error) {
 	in.PrivacyPolicyLabel = str("privacy_policy_label")
 	in.BodyHTML = str("body_html")
 	in.AddRowLabel = str("add_row_label")
+	in.ConsentStatement = str("consent_statement")
 	// parent_field_id: an id puts the field in a columns or repeater field,
 	// null moves it out to the top level (haij#2641). Blank is refused
 	// rather than read as either.

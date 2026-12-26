@@ -211,7 +211,7 @@ var tools = []Tool{
 		Name:        "haij_list_fields",
 		Title:       "List form fields",
 		Annotations: Annotations{Title: "List form fields", ReadOnlyHint: true, IdempotentHint: true},
-		Description: "Lists a form's fields by position: id, type, label, placeholder, hint, required, position, parent_field_id, column_index, config and translations, every language's own texts ({locale: {label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html, add_row_label}}, nothing filled in). form_page_id is the section it is on (null for none; a field in a container answers its container's). parent_field_id names the columns or repeater field a field sits in (null at the top level) and position counts among its siblings there; column_index is its column in a columns field (always 0 in a repeater, null at the top level). A choice's labels per language are in config.option_labels.",
+		Description: "Lists a form's fields by position: id, type, label, placeholder, hint, consent_statement (a consent field only: the sentence beside its box as the form's page shows it, haij's own for its config.consent_kind where none was written; written with haij_update_field; one somebody wrote stays when the kind changes), required, position, parent_field_id, column_index, config and translations, every language's own texts ({locale: {label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html, add_row_label, consent_statement}}, nothing filled in). form_page_id is the section it is on (null for none; a field in a container answers its container's). parent_field_id names the columns or repeater field a field sits in (null at the top level) and position counts among its siblings there; column_index is its column in a columns field (always 0 in a repeater, null at the top level). A choice's labels per language are in config.option_labels.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"required": ["form_id"],
@@ -225,7 +225,7 @@ var tools = []Tool{
 		Name:        "haij_add_field",
 		Title:       "Add form field",
 		Annotations: Annotations{Title: "Add form field", OpenWorldHint: true},
-		Description: "Adds a field to a form; without position it goes last. heading, paragraph, image, divider, spacer, columns and button are layout and collect no data. Choice fields (multiple_choice, dropdown, checkbox, radio) take config.options, a list of strings. A calculated field computes its value from config.formula over other answers: {{token}} names another field by its English label as a slug (\"Unit price\" is {{unit_price}}), with + - * / ( ), comparisons, AND, OR and SUM, MIN, MAX, ABS, ROUND(x, n), IF(cond, a, b); optional config.decimals (0-6, default 2), prefix, suffix, and visible (\"0\" hides it). A formula that does not parse or names no single numeric field is refused on config. A repeater lets the respondent repeat the fields inside it, a row at a time: add it, then add its fields with parent_field_id set to its id (short_text, long_text, number, email, phone, date, dropdown, radio or checkbox); config.min_rows (0-50, default 1), max_rows (1-50, default 10), fields_per_line (1-3, default 2); add_row_label is its Add button text. Its answer is a list of rows, each keyed by its fields' ids. A repeater is never required, and no show/hide rule reads it or a field inside it. parent_field_id also puts a field in a columns field, in column column_index (from 0). form_page_id puts a top-level field on one of the form's sections (haij_list_pages); a field in a container is on its container's section. The answer carries warnings: field_not_on_a_page when the form is hybrid, has sections and the field is on none, so visitors never see it. Not deduplicated: pass idempotency_key to make a retry safe. Fields can be added to published forms too.",
+		Description: "Adds a field to a form; without position it goes last. heading, paragraph, image, divider, spacer, columns and button are layout and collect no data. Choice fields (multiple_choice, dropdown, checkbox, radio) take config.options, a list of strings. A calculated field computes its value from config.formula over other answers: {{token}} names another field by its English label as a slug (\"Unit price\" is {{unit_price}}), with + - * / ( ), comparisons, AND, OR and SUM, MIN, MAX, ABS, ROUND(x, n), IF(cond, a, b); optional config.decimals (0-6, default 2), prefix, suffix, and visible (\"0\" hides it). A formula that does not parse or names no single numeric field is refused on config. A repeater lets the respondent repeat the fields inside it, a row at a time: add it, then add its fields with parent_field_id set to its id (short_text, long_text, number, email, phone, date, dropdown, radio or checkbox); config.min_rows (0-50, default 1), max_rows (1-50, default 10), fields_per_line (1-3, default 2); add_row_label is its Add button text. Its answer is a list of rows, each keyed by its fields' ids. A repeater is never required, and no show/hide rule reads it or a field inside it. A consent field's sentence beside its box is consent_statement, not a config key; left out, the field shows haij's own for its config.consent_kind. parent_field_id also puts a field in a columns field, in column column_index (from 0). form_page_id puts a top-level field on one of the form's sections (haij_list_pages); a field in a container is on its container's section. The answer carries warnings: field_not_on_a_page when the form is hybrid, has sections and the field is on none, so visitors never see it. Not deduplicated: pass idempotency_key to make a retry safe. Fields can be added to published forms too.",
 		InputSchema: withFieldTypes(`{
 			"type": "object",
 			"required": ["form_id", "type"],
@@ -233,7 +233,7 @@ var tools = []Tool{
 				"form_id":         {"type": "string", "description": "Form uuid (v7)."},
 				"type":            {"type": "string", "enum": ["__FIELD_TYPES__"]},
 				"label":           {"type": "string"},
-				"required":        {"type": "boolean", "description": "Defaults to false; always true for consent."},
+				"required":        {"type": "boolean", "description": "Defaults to false. For a consent field config.consent_kind decides, whatever is sent: data_processing (the default) is always required, email_marketing never."},
 				"position":        {"type": "integer", "minimum": 1, "description": "1-based; omit to append."},
 				"placeholder":     {"type": "string"},
 				"hint":            {"type": "string"},
@@ -243,6 +243,7 @@ var tools = []Tool{
 				"privacy_policy_label": {"type": "string", "description": "A consent field's privacy-policy link text."},
 				"body_html":            {"type": "string", "description": "A paragraph field's content, as HTML."},
 				"add_row_label":        {"type": "string", "description": "A repeater's Add button text."},
+				"consent_statement":    {"type": "string", "description": "The sentence beside a consent field's box, written in locale. One somebody wrote stays when config.consent_kind changes: send the new one with the new kind."},
 				"parent_field_id":      {"type": "string", "minLength": 1, "description": "The columns or repeater field to put this field in (haij_list_fields gives ids). Omitted: the top level."},
 				"column_index":         {"type": "integer", "minimum": 0, "description": "A columns field's column, from 0; omitted, the first. Always 0 inside a repeater."},
 				"form_page_id":         {"type": "string", "minLength": 1, "description": "The section (haij_list_pages) to put this top-level field on. On a hybrid form that has sections, a field on none is saved but never shown, and warnings says so (field_not_on_a_page)."},
@@ -256,7 +257,7 @@ var tools = []Tool{
 		Name:        "haij_update_field",
 		Title:       "Update form field",
 		Annotations: Annotations{Title: "Update form field", IdempotentHint: true, OpenWorldHint: true},
-		Description: "Changes a form field; only the arguments given change. form_page_id moves it to another section, null off its section; the answer's warnings says when visitors will not see it (field_not_on_a_page). parent_field_id moves it into a columns or repeater field, null out to the top level; without position it goes last there. A field with show/hide rules cannot move into a repeater, and a field a show/hide rule reads cannot become one. Its texts (label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html, add_row_label) are written in locale, one of the form's languages, and the other languages keep theirs; \"\" removes that language's own text. config is MERGED into the field's current config: the keys you send replace those keys, a key set to null is removed, every other key is kept. A choice's labels per language are config.option_labels.",
+		Description: "Changes a form field; only the arguments given change. form_page_id moves it to another section, null off its section; the answer's warnings says when visitors will not see it (field_not_on_a_page). parent_field_id moves it into a columns or repeater field, null out to the top level; without position it goes last there. A field with show/hide rules cannot move into a repeater, and a field a show/hide rule reads cannot become one. Its texts (label, placeholder, hint, prompt, alt_text, privacy_policy_label, body_html, add_row_label, consent_statement) are written in locale, one of the form's languages, and the other languages keep theirs; \"\" removes that language's own text. A consent_statement somebody wrote stays, in every language, when config.consent_kind changes: send the new one with the new kind. config is MERGED into the field's current config: the keys you send replace those keys, a key set to null is removed, every other key is kept. The exception is consent_statement: null is refused in config; to clear one language's sentence send the argument consent_statement as \"\" with locale. A choice's labels per language are config.option_labels.",
 		InputSchema: withFieldTypes(`{
 			"type": "object",
 			"required": ["form_id", "field_id"],
@@ -265,7 +266,7 @@ var tools = []Tool{
 				"field_id":    {"type": "string", "description": "Field uuid (v7)."},
 				"type":        {"type": "string", "enum": ["__FIELD_TYPES__"]},
 				"label":       {"type": "string"},
-				"required":    {"type": "boolean"},
+				"required":    {"type": "boolean", "description": "For a consent field config.consent_kind decides, whatever is sent: data_processing (the default) is always required, email_marketing never."},
 				"position":    {"type": "integer", "minimum": 1},
 				"placeholder": {"type": "string"},
 				"hint":        {"type": "string"},
@@ -275,10 +276,11 @@ var tools = []Tool{
 				"privacy_policy_label": {"type": "string", "description": "A consent field's privacy-policy link text."},
 				"body_html":            {"type": "string", "description": "A paragraph field's content, as HTML."},
 				"add_row_label":        {"type": "string", "description": "A repeater's Add button text."},
+				"consent_statement":    {"type": "string", "description": "The sentence beside a consent field's box, written in locale. One somebody wrote stays when config.consent_kind changes: send the new one with the new kind."},
 				"parent_field_id":      {"type": ["string", "null"], "minLength": 1, "description": "The columns or repeater field to move this field into; null moves it to the top level."},
 				"column_index":         {"type": "integer", "minimum": 0, "description": "A columns field's column, from 0."},
 				"form_page_id":         {"type": ["string", "null"], "minLength": 1, "description": "The section to move this top-level field to; null takes it off its section."},
-				"config":      {"type": "object", "description": "Keys to set; null removes a key."}
+				"config":      {"type": "object", "description": "Keys to set; null removes a key. Without consent_kind a consent field keeps its kind; consent_kind null or \"data_processing\" makes it data_processing, and so required. consent_statement is not removed here (null is refused): send the argument consent_statement as \"\" with locale."}
 			},
 			"additionalProperties": false
 		}`),

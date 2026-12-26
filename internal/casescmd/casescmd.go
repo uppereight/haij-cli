@@ -546,8 +546,10 @@ func runClose(x *session, args []string) int {
 }
 
 // runReopen reopens a closed case into new. haij changes only a closed
-// case and answers 200 with the case either way, so a case answered in
-// any status but new was not closed, and nothing changed.
+// case and answers 200 with the case either way. A case answered in any
+// status but new was not closed, and nothing changed. One answered in new
+// was reopened or was new already, and the answer does not say which, so
+// the summary says only what is true of both (#103).
 func runReopen(x *session, args []string) int {
 	id, exit, ok := caseIDArg(x, "reopen", args)
 	if !ok {
@@ -561,7 +563,7 @@ func runReopen(x *session, args []string) int {
 	if err != nil {
 		return emitError(x, err)
 	}
-	summary := fmt.Sprintf("Reopened case #%d %s (status %s)", cs.Number, cs.ID, cs.Status)
+	summary := fmt.Sprintf("Case #%d %s is open (status %s)", cs.Number, cs.ID, cs.Status)
 	if cs.Status != "new" {
 		summary = fmt.Sprintf("Case #%d %s was not closed, so nothing changed (status %s); a case that is not closed moves with %s",
 			cs.Number, cs.ID, cs.Status, x.cmd("update %s --status new", cs.ID))

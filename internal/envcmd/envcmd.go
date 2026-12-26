@@ -7,7 +7,8 @@
 // tags) since haij#2569. Since haij#2986 it also carries whether an
 // app's setup is done, the addresses of the pages where apps and tags
 // are changed, which loader script the site needs, and haij's warnings
-// about the setup.
+// about the setup. Since haij#3193 it says which apps have an update
+// that waits for an Owner or Admin, and where they install or approve it.
 // The contract is regression-tested both server-side (the controller
 // in app/app/controllers/api/v1/env_controller.rb) and client-side
 // (this package) — credentials, OAuth secrets, and HMAC signing
@@ -264,14 +265,20 @@ func renderTextDump(out io.Writer, env *client.Env) {
 		}
 		_ = tw.Flush()
 		for _, p := range env.Plugins {
-			if p.SetupComplete == nil || *p.SetupComplete {
-				continue
+			if p.SetupComplete != nil && !*p.SetupComplete {
+				line := safe(p.Name) + ": setup is not done"
+				if p.SetupURL != nil && *p.SetupURL != "" {
+					line += "; finish it at " + safe(*p.SetupURL)
+				}
+				fmt.Fprintf(out, "  %s\n", line)
 			}
-			line := safe(p.Name) + ": setup is not done"
-			if p.SetupURL != nil && *p.SetupURL != "" {
-				line += "; finish it at " + safe(*p.SetupURL)
+			if p.NewVersionWaiting != nil && *p.NewVersionWaiting {
+				line := safe(p.Name) + ": an update waits for an Owner or Admin"
+				if p.NewVersionURL != nil && *p.NewVersionURL != "" {
+					line += "; install or approve it at " + safe(*p.NewVersionURL)
+				}
+				fmt.Fprintf(out, "  %s\n", line)
 			}
-			fmt.Fprintf(out, "  %s\n", line)
 		}
 	}
 	fmt.Fprintln(out)
@@ -457,9 +464,12 @@ Subcommands:
           category, source, the address of the script a custom_script tag loads,
           its number of event rules, and the page where it is changed).
           Each plugin shows its settings page and whether its setup is done; "-"
-          means haij does not judge it, not that something is missing. The pages
-          are for Owners and Admins. haij's warnings about the setup go to
-          stderr, and to data.warnings with --json; no warning is no all-clear
+          means haij does not judge it, not that something is missing. A line
+          below the table names each app whose update waits for an Owner or
+          Admin, and the page where they install or approve it; until then the
+          app works as before. The pages are for Owners and Admins. haij's
+          warnings about the setup go to stderr, and to data.warnings with
+          --json; no warning is no all-clear
   domains add <domain>
           Let the forms be embedded on a site (and its subdomains); a URL is
           stored as its bare host. Already listed: nothing changes. A list as

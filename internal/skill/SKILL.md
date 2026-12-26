@@ -126,8 +126,12 @@ Each of `plugins` has `settings_url`, the app's settings page in haij, and
 `setup_complete` with `setup_url`, the page where its setup is done.
 `setup_complete: null` means haij does not judge that app's setup, not that it
 is missing: say nothing about it. `false` means a person finishes it at
-`setup_url`. These pages, and those of the tags below, are for Owners and
-Admins.
+`setup_url`. `new_version_waiting: true` means an update of the app waits for an
+Owner or Admin, who installs or approves it at `new_version_url` (`null` when
+none waits): tell the user, and go on, because the app still works as before,
+without what the update adds. No command or tool does it. `env pull` prints a
+line for each such app below the plugins table. These pages, and those of the
+tags below, are for Owners and Admins.
 
 `warnings` is haij's advice about the setup, `[{code, message, count,
 scanned_at, url}]`, e.g. `script_loaded_twice` (the site's own HTML loads a
@@ -183,7 +187,8 @@ setup" and "Tags"):
 
 A haij older than these fields sends none of them (`null` in `--json`, "not
 reported" in the text). `warnings` is `[]` then, and a missing `loader` or
-`setup_complete` prints no line or `-`.
+`setup_complete` prints no line or `-`. A missing `new_version_waiting` is
+`null` and prints no line: it means unknown, not that no update waits.
 
 #### Set up the site: domains, the consent banner, GA4
 

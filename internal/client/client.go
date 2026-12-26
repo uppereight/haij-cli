@@ -1923,16 +1923,21 @@ type EnvWebhook struct {
 // JSONB is intentionally omitted — it can carry third-party OAuth
 // refresh tokens. SettingsURL and SetupURL are pages in haij, for Owners
 // and Admins. A nil SetupComplete means haij does not judge this app's
-// setup, never "not done"; SetupURL is nil with it (haij#2986). A server
-// older than these keys sends none of them.
+// setup, never "not done"; SetupURL is nil with it (haij#2986).
+// NewVersionWaiting is true while an update of the app waits for an Owner
+// or Admin, who installs or approves it at NewVersionURL; the app keeps
+// working as before until then. NewVersionURL is nil when none waits
+// (haij#3193). A server older than these keys sends none of them.
 type EnvPlugin struct {
-	Key           string  `json:"key"`
-	Name          string  `json:"name"`
-	Version       int     `json:"version"`
-	InstalledAt   string  `json:"installed_at"`
-	SettingsURL   *string `json:"settings_url"`
-	SetupComplete *bool   `json:"setup_complete"`
-	SetupURL      *string `json:"setup_url"`
+	Key               string  `json:"key"`
+	Name              string  `json:"name"`
+	Version           int     `json:"version"`
+	InstalledAt       string  `json:"installed_at"`
+	SettingsURL       *string `json:"settings_url"`
+	SetupComplete     *bool   `json:"setup_complete"`
+	SetupURL          *string `json:"setup_url"`
+	NewVersionWaiting *bool   `json:"new_version_waiting"`
+	NewVersionURL     *string `json:"new_version_url"`
 }
 
 // EnvSendingDomain is the workspace's own sending domain (haij#2558).

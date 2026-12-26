@@ -233,7 +233,7 @@ var tools = []Tool{
 				"form_id":         {"type": "string", "description": "Form uuid (v7)."},
 				"type":            {"type": "string", "enum": ["__FIELD_TYPES__"]},
 				"label":           {"type": "string"},
-				"required":        {"type": "boolean", "description": "Defaults to false; always true for consent."},
+				"required":        {"type": "boolean", "description": "Defaults to false. For a consent field config.consent_kind decides, whatever is sent: data_processing (the default) is always required, email_marketing never."},
 				"position":        {"type": "integer", "minimum": 1, "description": "1-based; omit to append."},
 				"placeholder":     {"type": "string"},
 				"hint":            {"type": "string"},
@@ -266,7 +266,7 @@ var tools = []Tool{
 				"field_id":    {"type": "string", "description": "Field uuid (v7)."},
 				"type":        {"type": "string", "enum": ["__FIELD_TYPES__"]},
 				"label":       {"type": "string"},
-				"required":    {"type": "boolean"},
+				"required":    {"type": "boolean", "description": "For a consent field config.consent_kind decides, whatever is sent: data_processing (the default) is always required, email_marketing never."},
 				"position":    {"type": "integer", "minimum": 1},
 				"placeholder": {"type": "string"},
 				"hint":        {"type": "string"},
@@ -280,7 +280,7 @@ var tools = []Tool{
 				"parent_field_id":      {"type": ["string", "null"], "minLength": 1, "description": "The columns or repeater field to move this field into; null moves it to the top level."},
 				"column_index":         {"type": "integer", "minimum": 0, "description": "A columns field's column, from 0."},
 				"form_page_id":         {"type": ["string", "null"], "minLength": 1, "description": "The section to move this top-level field to; null takes it off its section."},
-				"config":      {"type": "object", "description": "Keys to set; null removes a key. consent_statement is not removed here (null is refused): send the argument consent_statement as \"\"."}
+				"config":      {"type": "object", "description": "Keys to set; null removes a key. consent_kind null makes a consent field data_processing, and so required. consent_statement is not removed here (null is refused): send the argument consent_statement as \"\"."}
 			},
 			"additionalProperties": false
 		}`),

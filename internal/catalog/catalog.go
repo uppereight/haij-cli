@@ -1288,7 +1288,7 @@ var catalog = []Command{
 			profileFlag,
 			jsonFlag,
 		},
-		Summary:    "Change a form field; only the flags given are sent, and --config REPLACES the whole config. Its texts (--label, --placeholder, --hint, --prompt, --alt-text, --privacy-policy-label, --body-html, --add-row-label, --consent-statement) are written in --locale, one of the form's languages; \"\" removes that language's text. A consent sentence somebody wrote stays when config.consent_kind changes: send the new one with the new kind. --parent-id moves it into a columns or repeater field, --top-level out of one; --page-id puts it on a section, --no-page takes it off. haij's warnings are in data.warnings and on stderr.",
+		Summary:    "Change a form field; only the flags given are sent, and --config REPLACES the whole config (a consent field's without consent_kind makes it data_processing, and so required). Its texts (--label, --placeholder, --hint, --prompt, --alt-text, --privacy-policy-label, --body-html, --add-row-label, --consent-statement) are written in --locale, one of the form's languages; \"\" removes that language's text. A consent sentence somebody wrote stays when config.consent_kind changes: send the new one with the new kind. --parent-id moves it into a columns or repeater field, --top-level out of one; --page-id puts it on a section, --no-page takes it off. haij's warnings are in data.warnings and on stderr.",
 		Effect:     EffectWrite,
 		Idempotent: true,
 		Args:       []Arg{{Name: "field_id", Required: true}},

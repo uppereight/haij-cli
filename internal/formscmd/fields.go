@@ -542,6 +542,8 @@ Subcommands:
            in a columns field, from 0)
   update   Change a field (<field_id> --form-id; --required true|false).
            --config REPLACES the whole config: send every key you want kept.
+           Without consent_kind a consent field is data_processing, so an
+           Email marketing field becomes a required one.
            --parent-id moves it into a columns or repeater field,
            --top-level out of one; without --position it goes last there.
 
@@ -578,7 +580,8 @@ consent: --consent-statement writes the sentence beside the box, in --locale.
 Where none was written the field shows haij's own for its config.consent_kind,
 data_processing (the default) or email_marketing. A sentence somebody wrote
 stays, in every language, when the kind changes: send the new one with the new
-kind.
+kind. The kind also decides whether the field is required: data_processing
+always is, email_marketing never; --required does not change it.
 
 repeater: the respondent repeats the fields inside it, a row at a time
 ("Add another"); add them with --parent-id <repeater_id>. They can be

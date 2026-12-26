@@ -351,7 +351,9 @@ Field types: `short_text long_text name number email phone date
 multiple_choice dropdown checkbox radio consent file_upload rating
 likert_scale hidden calculated repeater`, plus layout types that collect nothing: `heading
 paragraph image divider spacer columns button`. `update --config`
-**replaces** the whole config, so send every key you want kept. `remove`
+**replaces** the whole config, so send every key you want kept. A consent
+field's config without `consent_kind` makes it `data_processing`, so an
+Email marketing field becomes a required one. `remove`
 is permanent and also deletes the field's child fields and the conditions
 that use it. A `calculated` field's `config.formula` uses `+ - * / ( )`,
 comparisons, `AND`, `OR` and `SUM MIN MAX ABS ROUND(x, n) IF(cond, a, b)`
@@ -372,7 +374,10 @@ language's own. A sentence somebody wrote stays, in every language, when the
 kind changes, so send the new one with the new kind, once per language. MCP:
 `haij_add_field` and `haij_update_field` take `consent_statement`;
 `haij_update_field` refuses `config.consent_statement: null`, which would
-remove nothing.
+remove nothing. The kind also decides whether the field is required:
+`data_processing` always is, `email_marketing` never; `--required` (MCP:
+`required`) does not change it. `haij_update_field` merges `config`, so there
+only `consent_kind: null` turns an Email marketing field into a required one.
 
 **Containers.** A `columns` or `repeater` field holds other fields: each
 carries `parent_field_id` (null at the top level) and `column_index` (its

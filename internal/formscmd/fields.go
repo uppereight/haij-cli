@@ -118,6 +118,11 @@ func parseFieldArgs(args []string) fieldArgs {
 			i++
 		case strings.HasPrefix(a, "--add-row-label="):
 			f.in.AddRowLabel = str(strings.TrimPrefix(a, "--add-row-label="))
+		case a == "--consent-statement" && i+1 < len(args):
+			f.in.ConsentStatement = str(args[i+1])
+			i++
+		case strings.HasPrefix(a, "--consent-statement="):
+			f.in.ConsentStatement = str(strings.TrimPrefix(a, "--consent-statement="))
 		case a == "--parent-id" && i+1 < len(args):
 			f.in.ParentFieldID = str(args[i+1])
 			i++
@@ -494,6 +499,9 @@ func emitField(saved *client.SavedField, formID, summary string, replay *cmdutil
 	}
 	fmt.Fprintf(stdout, "id:          %s\ntype:        %s\nlabel:       %s\nplaceholder: %s\nhint:        %s\nrequired:    %v\nposition:    %d\nconfig:      %s\n",
 		field.ID, field.Type, cmdutil.TerminalSafe(field.Label), opt(field.Placeholder), opt(field.Hint), field.Required, field.Position, cfg)
+	if field.ConsentStatement != nil {
+		fmt.Fprintf(stdout, "statement:   %s\n", cmdutil.TerminalSafe(*field.ConsentStatement))
+	}
 	if field.ParentFieldID != nil {
 		fmt.Fprintf(stdout, "parent:      %s\n", cmdutil.TerminalSafe(*field.ParentFieldID))
 	}
@@ -513,7 +521,8 @@ func emitField(saved *client.SavedField, formID, summary string, replay *cmdutil
 // fieldTextsSet reports whether an add or update sets any field text.
 func fieldTextsSet(in client.FormFieldInput) bool {
 	return in.Label != nil || in.Placeholder != nil || in.Hint != nil || in.Prompt != nil ||
-		in.AltText != nil || in.PrivacyPolicyLabel != nil || in.BodyHTML != nil || in.AddRowLabel != nil
+		in.AltText != nil || in.PrivacyPolicyLabel != nil || in.BodyHTML != nil || in.AddRowLabel != nil ||
+		in.ConsentStatement != nil
 }
 
 var fieldsHelpText = `haij forms fields — a form's fields
@@ -545,11 +554,12 @@ on none is saved but visitors never see it: haij answers a warning
 SECTION column (the section's position) once a field is on one.
 
 Texts per language: on add and update, --label, --placeholder, --hint,
---prompt (a dropdown's first line), --alt-text (an image's), --privacy-policy-label
-(a consent field's link text), --body-html (a paragraph's content) and
---add-row-label (a repeater's Add button) are written in --locale, one of the
-form's languages (haij forms get lists them; default: the language the form's
-title is read in). "" removes that language's text.
+--prompt (a dropdown's first line), --alt-text (an image's),
+--privacy-policy-label (a consent field's link text), --consent-statement (the
+sentence beside a consent field's box), --body-html (a paragraph's content)
+and --add-row-label (a repeater's Add button) are written in --locale, one of
+the form's languages (haij forms get lists them; default: the language the
+form's title is read in). "" removes that language's text.
 A choice's labels per language are in config.option_labels.
   remove   Delete a field for good, with its child fields and the
            conditions that use it (<field_id> --form-id)
@@ -560,10 +570,15 @@ Field types:
 Common config keys: options ["A","B"] (multiple_choice, dropdown, checkbox,
 radio), allow_other, min / max / step (number), min_date / max_date (date),
 max_stars (rating), max_size_mb / accepted_types (file_upload),
-column_count 2..3 (columns), consent_statement / privacy_policy_url /
-consent_kind data_processing|email_marketing (consent), min_rows 0..50
-(default 1) / max_rows 1..50 (default 10) / fields_per_line 1..3 (default 2)
-(repeater).
+column_count 2..3 (columns), privacy_policy_url / consent_kind
+data_processing|email_marketing (consent), min_rows 0..50 (default 1) /
+max_rows 1..50 (default 10) / fields_per_line 1..3 (default 2) (repeater).
+
+consent: --consent-statement writes the sentence beside the box, in --locale.
+Where none was written the field shows haij's own for its config.consent_kind,
+data_processing (the default) or email_marketing. A sentence somebody wrote
+stays, in every language, when the kind changes: send the new one with the new
+kind.
 
 repeater: the respondent repeats the fields inside it, a row at a time
 ("Add another"); add them with --parent-id <repeater_id>. They can be

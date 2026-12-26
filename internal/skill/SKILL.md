@@ -322,7 +322,7 @@ haij forms fields add --form-id <form_id> --type calculated --label "Total" \
 haij forms fields update <field_id> --form-id <form_id> --required false
 haij forms fields remove <field_id> --form-id <form_id>
 # Texts in one language: --label --placeholder --hint --prompt --alt-text
-# --privacy-policy-label --body-html, written in --locale
+# --privacy-policy-label --body-html --consent-statement, written in --locale
 haij forms fields update <field_id> --form-id <form_id> --locale de \
   --label "Ihr Name" --placeholder "Max Mustermann"
 haij forms fields list --form-id <form_id> --locale de   # de's own texts; "-" where none
@@ -339,13 +339,13 @@ haij forms fields update <field_id> --form-id <form_id> --top-level
 Each field carries `placeholder` and `hint` beside `label` (read in the
 language of the form's title) and `translations`, every language's own texts
 (`label`, `placeholder`, `hint`, `prompt`, `alt_text`, `privacy_policy_label`,
-`body_html`, `add_row_label`). `fields add` and `fields update` write the texts given in
-`--locale`, one of the form's languages, as `forms update` does; `""` removes
-that language's text. A choice's labels per language are in
-`config.option_labels`; removing or renaming a choice drops its labels in
-every language. MCP: `haij_add_field` and `haij_update_field` take `locale`
-and the same texts; `haij_get_form` and `haij_list_fields` return the
-translations.
+`body_html`, `add_row_label`, `consent_statement`). `fields add` and
+`fields update` write the texts given in `--locale`, one of the form's
+languages, as `forms update` does; `""` removes that language's text.
+A choice's labels per language are in `config.option_labels`; removing or
+renaming a choice drops its labels in every language. MCP: `haij_add_field`
+and `haij_update_field` take `locale` and the same texts; `haij_get_form` and
+`haij_list_fields` return the translations.
 
 Field types: `short_text long_text name number email phone date
 multiple_choice dropdown checkbox radio consent file_upload rating
@@ -362,6 +362,17 @@ required; a formula that does not parse or names no single such field is a
 422 on `config`. `add` is not keyed (two dividers are a normal form): pass
 `--idempotency-key` when a retry must not add a second field. Fields can
 change on a published form.
+
+**Consent fields.** A `consent` field also carries `consent_statement`, the
+sentence beside its box as the form's page shows it: one somebody wrote, else
+haij's own for its `config.consent_kind` (`data_processing`, the default, or
+`email_marketing`). `translations` has each language's own; `config` does not
+hold it. Write it with `--consent-statement`, in `--locale`; `""` removes that
+language's own. A sentence somebody wrote stays, in every language, when the
+kind changes, so send the new one with the new kind, once per language. MCP:
+`haij_add_field` and `haij_update_field` take `consent_statement`;
+`haij_update_field` refuses `config.consent_statement: null`, which would
+remove nothing.
 
 **Containers.** A `columns` or `repeater` field holds other fields: each
 carries `parent_field_id` (null at the top level) and `column_index` (its

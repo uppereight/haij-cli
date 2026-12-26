@@ -224,7 +224,7 @@ var FormTextKeys = []string{"title", "description", "submit_button_label", "succ
 	"back_button_label", "next_button_label", "respondent_confirmation_message", "save_progress_button_label"}
 
 // FieldTextKeys are the field texts haij keeps per language.
-var FieldTextKeys = []string{"label", "placeholder", "hint", "prompt", "alt_text", "privacy_policy_label", "body_html", "add_row_label"}
+var FieldTextKeys = []string{"label", "placeholder", "hint", "prompt", "alt_text", "privacy_policy_label", "body_html", "add_row_label", "consent_statement"}
 
 // FormPage is the cursor-paginated forms.list response.
 type FormPage struct {
@@ -475,8 +475,7 @@ func (c *Client) UpdateForm(ctx context.Context, id string, in FormUpdateInput) 
 	return &SavedForm{Form: wrap.Data, Warnings: wrap.Warnings}, nil
 }
 
-// FormField is one field of a form. The API accepts placeholder and
-// hint on write but does not return them.
+// FormField is one field of a form.
 type FormField struct {
 	ID    string `json:"id"`
 	Type  string `json:"type"`
@@ -484,12 +483,22 @@ type FormField struct {
 	// Placeholder and Hint are read in the language of the form's title,
 	// null when the form's page shows none there; Translations holds every
 	// language's own texts (label, placeholder, hint, prompt, alt_text,
-	// privacy_policy_label, body_html), nothing filled in (haij#2568).
-	Placeholder  *string                      `json:"placeholder"`
-	Hint         *string                      `json:"hint"`
-	Translations map[string]map[string]string `json:"translations,omitempty"`
-	Required     bool                         `json:"required"`
-	Position     int                          `json:"position"`
+	// privacy_policy_label, body_html, add_row_label, consent_statement),
+	// nothing filled in (haij#2568).
+	Placeholder *string `json:"placeholder"`
+	Hint        *string `json:"hint"`
+	// ConsentStatement is the sentence beside a consent field's box, as
+	// the form's page shows it in the language of the form's title: one
+	// somebody wrote, else haij's own for config.consent_kind. nil for
+	// every other type. Each language's own is in Translations; Config
+	// does not hold it. It is written as FormFieldInput.ConsentStatement
+	// (--consent-statement); one somebody wrote stays, in every language,
+	// when the kind changes, so the new one is sent with the new kind
+	// (haij#197).
+	ConsentStatement *string                      `json:"consent_statement,omitempty"`
+	Translations     map[string]map[string]string `json:"translations,omitempty"`
+	Required         bool                         `json:"required"`
+	Position         int                          `json:"position"`
 	// ParentFieldID is the columns or repeater field this field sits in,
 	// null at the top level; ColumnIndex its column there (always 0 in a
 	// repeater), null at the top level (haij#2641). Position counts among
@@ -522,6 +531,7 @@ type FormFieldInput struct {
 	PrivacyPolicyLabel *string        `json:"privacy_policy_label,omitempty"`
 	BodyHTML           *string        `json:"body_html,omitempty"`
 	AddRowLabel        *string        `json:"add_row_label,omitempty"`
+	ConsentStatement   *string        `json:"consent_statement,omitempty"`
 	Config             map[string]any `json:"config,omitempty"`
 	// ParentFieldID puts the field inside a columns or repeater field of
 	// the form; TopLevel (update only) sends parent_field_id null, which

@@ -439,6 +439,18 @@ and takes no `--page-id` of its own (422), so move the container, its
 `haij_add_field` / `haij_update_field` (null on update: off its section);
 their answers carry `warnings`.
 
+#### Refusals of a form write that are not about the API key
+
+- `confirm_in_app` (403, exit 3): the change could make a running workflow
+  send entries to a new address outside the workspace. Nothing was saved. Give
+  `error.details.url` to a person, who makes the change there; another scope or
+  key does not help. `fields add`, `fields update`, `fields remove`,
+  `pages remove` and `update --display-mode` can answer it. A key without the
+  `write` scope is `forbidden`, also 403: read `error.code`.
+- `payment_required` (402, exit 1): the workspace is at its plan's form limit.
+  `create` makes no form, and `restore` and `publish` leave an archived form
+  archived. `haij forms list` shows which forms there are.
+
 ### `entries` — query and submit entries
 
 ```bash

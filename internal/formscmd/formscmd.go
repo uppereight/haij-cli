@@ -962,8 +962,27 @@ func pickDetails(raw json.RawMessage) any {
 	return string(raw)
 }
 
+// inAppCode reports whether code says that a person makes the change in
+// haij, on the page in error.details.url: neither the key's scopes nor
+// the plan is the problem (#113).
+func inAppCode(code string) bool {
+	switch code {
+	case "confirm_in_app", "publish_in_app", "switch_on_in_app":
+		return true
+	}
+	return false
+}
+
 func breadcrumbsForError(e *client.APIError) []envelope.Breadcrumb {
 	switch {
+	case inAppCode(e.Code):
+		// The message ends with the page; a missing scope is a 403 too,
+		// with the code forbidden.
+		return nil
+	case e.Code == "payment_required":
+		return []envelope.Breadcrumb{
+			{Action: "list forms", Cmd: "haij forms list"},
+		}
 	case e.Status == 401, e.Code == "unauthorized":
 		return []envelope.Breadcrumb{
 			{Action: "log in", Cmd: "haij auth login --api-key <token>"},

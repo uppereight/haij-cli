@@ -547,6 +547,36 @@ func TestConsentStatementTools(t *testing.T) {
 	}
 }
 
+// TestConsentStatementMergeTexts: the merge rule names its one exception,
+// and which consent_kind makes a field required.
+func TestConsentStatementMergeTexts(t *testing.T) {
+	var description string
+	for _, tool := range mcptools.All().Tools {
+		if tool.Name == "haij_update_field" {
+			description = tool.Description
+		}
+	}
+	_, merge, ok := strings.Cut(description, "a key set to null is removed")
+	if !ok {
+		t.Fatalf("haij_update_field does not give the merge rule: %s", description)
+	}
+	for _, want := range []string{"null is refused", `consent_statement as "" with locale`} {
+		if !strings.Contains(merge, want) {
+			t.Errorf("haij_update_field's merge rule lacks %q: %s", want, merge)
+		}
+	}
+	manual := strings.Join(strings.Fields(skill.Markdown), " ")
+	for _, want := range []string{
+		"without `consent_kind` the field keeps its kind, while `consent_kind: null` or `\"data_processing\"` turns an Email marketing field into a required one",
+		"send `consent_statement: \"\"` with `locale`",
+		"(a key set to null is removed, except `consent_statement`",
+	} {
+		if !strings.Contains(manual, want) {
+			t.Errorf("SKILL.md lacks %q", want)
+		}
+	}
+}
+
 func TestConsentStatementSkill(t *testing.T) {
 	if !strings.Contains(skill.Markdown, "--consent-statement") {
 		t.Error("SKILL.md lacks --consent-statement")

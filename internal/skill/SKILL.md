@@ -374,10 +374,12 @@ language's own. A sentence somebody wrote stays, in every language, when the
 kind changes, so send the new one with the new kind, once per language. MCP:
 `haij_add_field` and `haij_update_field` take `consent_statement`;
 `haij_update_field` refuses `config.consent_statement: null`, which would
-remove nothing. The kind also decides whether the field is required:
-`data_processing` always is, `email_marketing` never; `--required` (MCP:
-`required`) does not change it. `haij_update_field` merges `config`, so there
-only `consent_kind: null` turns an Email marketing field into a required one.
+remove nothing: send `consent_statement: ""` with `locale`. The kind also
+decides whether the field is required: `data_processing` always is,
+`email_marketing` never; `--required` (MCP: `required`) does not change it.
+`haij_update_field` merges `config`: without `consent_kind` the field keeps
+its kind, while `consent_kind: null` or `"data_processing"` turns an Email
+marketing field into a required one.
 
 **Containers.** A `columns` or `repeater` field holds other fields: each
 carries `parent_field_id` (null at the top level) and `column_index` (its
@@ -1007,7 +1009,8 @@ a draft template (`haij_update_template`, `haij_add_template_block`,
 `env pull`, `brand get` and `layout get`). The contacts tools need the
 key's `contacts` scope. Unlike `haij forms fields update --config`, the
 `haij_update_field` tool MERGES `config` into the field's current one (a key
-set to null is removed). `haij_remove_field` is destructive: it also deletes
+set to null is removed, except `consent_statement`, where null is refused:
+see Consent fields). `haij_remove_field` is destructive: it also deletes
 the field's child fields and the conditions that use it. The template-editing
 tools follow `templates update|blocks|locales` (drafts only; `position` alone on
 `haij_update_template_block` moves a block; `haij_remove_template_block` also

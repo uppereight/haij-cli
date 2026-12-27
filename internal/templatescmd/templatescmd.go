@@ -287,48 +287,36 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	wait := false
 	timeoutRaw := ""
 	layoutRaw := ""
-	rawArgs := []string{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
 		case a == "--name" && i+1 < len(args):
 			in.Name = args[i+1]
-			rawArgs = append(rawArgs, "--name="+args[i+1])
 			i++
 		case strings.HasPrefix(a, "--name="):
 			in.Name = strings.TrimPrefix(a, "--name=")
-			rawArgs = append(rawArgs, a)
 		case a == "--brief" && i+1 < len(args):
 			in.Brief = args[i+1]
-			rawArgs = append(rawArgs, "--brief="+args[i+1])
 			i++
 		case strings.HasPrefix(a, "--brief="):
 			in.Brief = strings.TrimPrefix(a, "--brief=")
-			rawArgs = append(rawArgs, a)
 		case a == "--category" && i+1 < len(args):
 			in.Category = args[i+1]
-			rawArgs = append(rawArgs, "--category="+args[i+1])
 			i++
 		case strings.HasPrefix(a, "--category="):
 			in.Category = strings.TrimPrefix(a, "--category=")
-			rawArgs = append(rawArgs, a)
 		case a == "--locale" && i+1 < len(args):
 			in.Locale = args[i+1]
-			rawArgs = append(rawArgs, "--locale="+args[i+1])
 			i++
 		case strings.HasPrefix(a, "--locale="):
 			in.Locale = strings.TrimPrefix(a, "--locale=")
-			rawArgs = append(rawArgs, a)
 		case a == "--form-id" && i+1 < len(args):
 			in.FormID = args[i+1]
-			rawArgs = append(rawArgs, "--form-id="+args[i+1])
 			i++
 		case strings.HasPrefix(a, "--form-id="):
 			in.FormID = strings.TrimPrefix(a, "--form-id=")
-			rawArgs = append(rawArgs, a)
 		case a == "--rating":
 			in.Rating = true
-			rawArgs = append(rawArgs, a)
 		case a == "--use-company-layout" && i+1 < len(args):
 			layoutRaw = args[i+1]
 			i++
@@ -364,7 +352,6 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	case "true", "false":
 		v := layoutRaw == "true"
 		in.UseCompanyLayout = &v
-		rawArgs = append(rawArgs, "--use-company-layout="+layoutRaw)
 	default:
 		env := envelope.Failure("validation_failed", fmt.Sprintf("--use-company-layout=%q must be true or false", layoutRaw), nil)
 		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
@@ -379,11 +366,29 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 		timeout = d
 	}
 
+	// The key is built from the fields the request sends, so a flag given
+	// twice counts once, as the value the request carries (#105).
+	var keyArgs []string
+	for _, kv := range [][2]string{
+		{"--name", in.Name}, {"--brief", in.Brief}, {"--category", in.Category},
+		{"--locale", in.Locale}, {"--form-id", in.FormID},
+	} {
+		if kv[1] != "" {
+			keyArgs = append(keyArgs, kv[0]+"="+kv[1])
+		}
+	}
+	if in.Rating {
+		keyArgs = append(keyArgs, "--rating")
+	}
+	if in.UseCompanyLayout != nil {
+		keyArgs = append(keyArgs, fmt.Sprintf("--use-company-layout=%t", *in.UseCompanyLayout))
+	}
+
 	// Always keyed: a repeat of the same create (same profile, name,
 	// brief, category, locale, form and rating) returns the first draft
 	// and charges no AI credits.
 	if idempotencyKey == "" {
-		idempotencyKey = client.IdempotencyKey(profileName, "templates.create", rawArgs)
+		idempotencyKey = client.IdempotencyKey(profileName, "templates.create", keyArgs)
 	}
 
 	// A replay is flagged (#47): the draft it names may since have been

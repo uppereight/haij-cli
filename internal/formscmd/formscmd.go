@@ -371,41 +371,31 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	in := client.FormCreateInput{}
 	idempotencyKey := ""
 	noIdempotency := false
-	rawArgs := []string{} // canonicalized for deterministic key
 
 	args, saveProgress, errMsg := takeOptionalBool(args, "--save-progress-on-device=")
 	if errMsg != "" {
 		return emit(envelope.Failure("validation_failed", errMsg, nil), stdout, stderr, jsonMode, 2)
 	}
-	if saveProgress != nil {
-		in.SaveProgressOnDevice = saveProgress
-		rawArgs = append(rawArgs, fmt.Sprintf("--save-progress-on-device=%t", *saveProgress))
-	}
+	in.SaveProgressOnDevice = saveProgress
 
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
 		case a == "--title" && i+1 < len(args):
 			in.Title = args[i+1]
-			rawArgs = append(rawArgs, "--title="+args[i+1])
 			i++
 		case strings.HasPrefix(a, "--title="):
 			in.Title = strings.TrimPrefix(a, "--title=")
-			rawArgs = append(rawArgs, a)
 		case a == "--description" && i+1 < len(args):
 			in.Description = args[i+1]
-			rawArgs = append(rawArgs, "--description="+args[i+1])
 			i++
 		case strings.HasPrefix(a, "--description="):
 			in.Description = strings.TrimPrefix(a, "--description=")
-			rawArgs = append(rawArgs, a)
 		case a == "--display-mode" && i+1 < len(args):
 			in.DisplayMode = args[i+1]
-			rawArgs = append(rawArgs, "--display-mode="+args[i+1])
 			i++
 		case strings.HasPrefix(a, "--display-mode="):
 			in.DisplayMode = strings.TrimPrefix(a, "--display-mode=")
-			rawArgs = append(rawArgs, a)
 		case a == "--idempotency-key" && i+1 < len(args):
 			idempotencyKey = args[i+1]
 			i++
@@ -430,24 +420,34 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 		}
 	}
 
+	// The fields the request sends, in one order: the derived key and the
+	// command that does it again are built from them, so a flag given
+	// twice counts once, as the value the request carries (#105).
+	fields := [][2]string{
+		{"--title", in.Title}, {"--description", in.Description}, {"--display-mode", in.DisplayMode},
+	}
+	var keyArgs []string
+	again := "haij forms create"
+	for _, kv := range fields {
+		if kv[1] != "" {
+			keyArgs = append(keyArgs, kv[0]+"="+kv[1])
+			again += " " + kv[0] + " " + cmdutil.ShellQuote(kv[1])
+		}
+	}
+	if in.SaveProgressOnDevice != nil {
+		flag := fmt.Sprintf("--save-progress-on-device=%t", *in.SaveProgressOnDevice)
+		keyArgs = append(keyArgs, flag)
+		again += " " + flag
+	}
+
 	// Auto-generate Idempotency-Key unless explicitly disabled (#22): a
 	// rerun within 24 hours returns the first form instead of a second
 	// one. That answer is a replay, flagged as one (#47): the form it
 	// names may since have been archived or deleted.
 	if idempotencyKey == "" && !noIdempotency {
-		idempotencyKey = client.IdempotencyKey(profileName, "forms.create", rawArgs)
+		idempotencyKey = client.IdempotencyKey(profileName, "forms.create", keyArgs)
 	}
 
-	again := "haij forms create --title " + cmdutil.ShellQuote(in.Title)
-	if in.Description != "" {
-		again += " --description " + cmdutil.ShellQuote(in.Description)
-	}
-	if in.DisplayMode != "" {
-		again += " --display-mode " + cmdutil.ShellQuote(in.DisplayMode)
-	}
-	if in.SaveProgressOnDevice != nil {
-		again += fmt.Sprintf(" --save-progress-on-device=%t", *in.SaveProgressOnDevice)
-	}
 	replay := &cmdutil.Replay{Again: again + " --no-idempotency"}
 	form, err := c.CreateForm(client.WithResponseInfo(context.Background(), &replay.Info), in, idempotencyKey)
 	if err != nil {

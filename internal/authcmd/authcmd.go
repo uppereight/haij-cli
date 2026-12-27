@@ -554,7 +554,7 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 		outcome := revokeToken(oldBase, old.Token)
 		data["previous_key"] = string(outcome)
 		moved := old.CompanySlug != "" && old.CompanySlug != whoami.CompanySlug
-		previous = "; " + outcome.describe("the profile's previous key", sameWorkspace(old, whoami))
+		previous = "; " + outcome.describe("the profile's previous key", sameWorkspace(old, cfg.Profiles[profileName]))
 		if moved {
 			previous += fmt.Sprintf(". The profile was workspace %s before; keep one profile per workspace with --profile <slug>", old.CompanySlug)
 		}
@@ -582,14 +582,17 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 	return emit(env, stdout, stderr, jsonMode, 0)
 }
 
-// sameWorkspace reports whether old is known to be the workspace whoami
-// answered for: by company ID when both have one, else by slug. With
-// neither to compare it is not known, so it is false.
-func sameWorkspace(old *profile.Profile, whoami *client.Whoami) bool {
-	if old.CompanyID != "" && whoami.CompanyID != "" {
-		return old.CompanyID == whoami.CompanyID
+// sameWorkspace reports whether old and now are known to be signed in to
+// one workspace: on the same server, by company ID when both have one, else
+// by slug. With neither to compare it is not known, so it is false.
+func sameWorkspace(old, now *profile.Profile) bool {
+	if strings.TrimRight(old.BaseURL, "/") != strings.TrimRight(now.BaseURL, "/") {
+		return false
 	}
-	return old.CompanySlug != "" && old.CompanySlug == whoami.CompanySlug
+	if old.CompanyID != "" && now.CompanyID != "" {
+		return old.CompanyID == now.CompanyID
+	}
+	return old.CompanySlug != "" && old.CompanySlug == now.CompanySlug
 }
 
 // upgradeURLOrDefault picks the server-supplied upgrade URL or falls

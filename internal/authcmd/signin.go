@@ -79,9 +79,9 @@ func (o revokeOutcome) stillActive() bool {
 
 // describe says what happened to the key, for a sentence that begins
 // with what (e.g. "the key", "the profile's previous key"). signedIn is
-// whether the profile is signed in to the key's workspace now. After a
-// logout, or a login to another workspace, the two commands are for
-// another profile, so they do not name this one.
+// whether the profile is known to be signed in to the key's workspace now.
+// After a logout, or a login to a workspace that is another or may be, the
+// two commands are for another profile, so they do not name this one.
 func (o revokeOutcome) describe(what string, signedIn bool) string {
 	revoke, list := "haij apikeys revoke <id>", "haij apikeys list"
 	if signedIn {

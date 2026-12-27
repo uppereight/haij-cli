@@ -156,7 +156,7 @@ var nextRefusals = map[string]string{"401": "unauthorized", "402": "payment_requ
 func nextAnswer(w http.ResponseWriter, r *http.Request) {
 	how, path, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	status, body := 200, ""
-	record := `{"id":"r1","form_id":"f1","webhook_id":"h1","type":"entry","status":"failed","number":7,"count":1,"cli":true,"mcp":true}`
+	record := `{"id":"r1","form_id":"f1","webhook_id":"h1","type":"entry","status":"failed","number":7,"count":1,"company_slug":"acme","cli":true,"mcp":true}`
 	switch code := nextRefusals[how]; {
 	case code != "":
 		status, _ = strconv.Atoi(how)
@@ -219,7 +219,7 @@ func (h nextHaij) run(t *testing.T, how string, line ...string) (int, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored := map[string]string{"base_url": h.url + "/" + how, "token": "haij_old"}
+	stored := map[string]string{"company_slug": "acme", "base_url": h.url + "/" + how, "token": "haij_old"}
 	profiles := map[string]any{nextProfile: stored}
 	switch how {
 	case "no token":
@@ -227,7 +227,7 @@ func (h nextHaij) run(t *testing.T, how string, line ...string) (int, string) {
 	case "no address":
 		stored["base_url"] = ""
 	case "moved":
-		stored["company_slug"] = "acme"
+		stored["company_slug"] = "other"
 	case "no profile":
 		profiles = nil
 	}

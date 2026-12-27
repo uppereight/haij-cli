@@ -26,14 +26,8 @@ func NameProfile(name string) (restore func()) {
 func NextCmd(cmd string) string { return WithProfile(cmd, lineProfile) }
 
 // ProfileWord is name as the value of a --profile that a command spells
-// itself. A name this line gave is one shell word; one that HAIJ_PROFILE,
-// .haij.yaml or default_profile gave is printed as it always was.
-func ProfileWord(name string) string {
-	if lineProfile == "" {
-		return name
-	}
-	return ShellQuote(name)
-}
+// itself: always one shell word, wherever the name came from.
+func ProfileWord(name string) string { return ShellQuote(name) }
 
 // namesProfile matches a command that names a profile itself, after haij or
 // after the command words: before any value, which may hold any text.

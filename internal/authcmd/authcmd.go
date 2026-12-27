@@ -161,7 +161,7 @@ func runLogout(args []string, globalProfileFlag string, jsonMode bool, stdout, s
 		return emit(envelope.Failure(
 			"profile_not_authenticated",
 			"no config.json found; nothing to log out from",
-			map[string]string{"hint": "run `haij auth login` first"},
+			map[string]string{"hint": "run `" + envelope.NextCmd("haij auth login") + "` first"},
 		), stdout, stderr, jsonMode, 1)
 	}
 
@@ -194,7 +194,7 @@ func runLogout(args []string, globalProfileFlag string, jsonMode bool, stdout, s
 		outcome := revokeToken(p.BaseURL, p.Token)
 		data["revoked"] = outcome == revokeDone
 		data["server"] = string(outcome)
-		summary += "; " + outcome.describe("the key")
+		summary += "; " + outcome.describe("the key", false)
 	}
 	p.Token = ""
 	if p.Entitlements != nil {
@@ -206,7 +206,7 @@ func runLogout(args []string, globalProfileFlag string, jsonMode bool, stdout, s
 
 	env := envelope.Success(data, summary,
 		[]envelope.Breadcrumb{
-			{Action: "log back in", Cmd: fmt.Sprintf("haij auth login --profile %s", name)},
+			{Action: "log back in", Cmd: fmt.Sprintf("haij auth login --profile %s", envelope.ProfileWord(name))},
 		},
 	)
 	return emit(env, stdout, stderr, jsonMode, 0)
@@ -242,7 +242,7 @@ func runWhoami(args []string, globalProfileFlag string, jsonMode bool, stdout, s
 	if !p.Authenticated() {
 		return emit(envelope.Failure(
 			"profile_not_authenticated",
-			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, res.Name),
+			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, envelope.ProfileWord(res.Name)),
 			map[string]string{"profile": res.Name},
 		), stdout, stderr, jsonMode, 1)
 	}
@@ -310,7 +310,7 @@ func runEntitlements(args []string, globalProfileFlag string, jsonMode bool, std
 	if !p.Authenticated() {
 		return emit(envelope.Failure(
 			"profile_not_authenticated",
-			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, res.Name),
+			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, envelope.ProfileWord(res.Name)),
 			map[string]string{"profile": res.Name},
 		), stdout, stderr, jsonMode, 1)
 	}
@@ -432,7 +432,7 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 					map[string]string{"base_url": baseURL},
 				)
 				env.Breadcrumbs = []envelope.Breadcrumb{
-					{Action: "sign in with an API key", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key haij_xxxx", profileName)},
+					{Action: "sign in with an API key", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key haij_xxxx", envelope.ProfileWord(profileName))},
 				}
 				return emit(env, stdout, stderr, jsonMode, 2)
 			}
@@ -553,8 +553,9 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 		}
 		outcome := revokeToken(oldBase, old.Token)
 		data["previous_key"] = string(outcome)
-		previous = "; " + outcome.describe("the profile's previous key")
-		if old.CompanySlug != "" && old.CompanySlug != whoami.CompanySlug {
+		moved := old.CompanySlug != "" && old.CompanySlug != whoami.CompanySlug
+		previous = "; " + outcome.describe("the profile's previous key", !moved)
+		if moved {
 			previous += fmt.Sprintf(". The profile was workspace %s before; keep one profile per workspace with --profile <slug>", old.CompanySlug)
 		}
 	}
@@ -573,9 +574,9 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 		data,
 		fmt.Sprintf("Wrote profile %q (%s, plan=%s) to %s", profileName, whoami.CompanySlug, whoami.Plan, mustConfigPath())+previous,
 		[]envelope.Breadcrumb{
-			{Action: "verify identity", Cmd: fmt.Sprintf("haij auth whoami --profile %s --json", profileName)},
+			{Action: "verify identity", Cmd: fmt.Sprintf("haij auth whoami --profile %s --json", envelope.ProfileWord(profileName))},
 			{Action: "preflight diagnostics", Cmd: "haij doctor"},
-			{Action: "list forms", Cmd: fmt.Sprintf("haij --profile %s forms list", profileName)},
+			{Action: "list forms", Cmd: fmt.Sprintf("haij --profile %s forms list", envelope.ProfileWord(profileName))},
 		},
 	)
 	return emit(env, stdout, stderr, jsonMode, 0)
@@ -675,14 +676,14 @@ func emitProfileError(err error, stdout, stderr io.Writer, jsonMode bool) int {
 			map[string]string{"profile": e.Name},
 		)
 		env.Breadcrumbs = []envelope.Breadcrumb{
-			{Action: "login", Cmd: fmt.Sprintf("haij auth login --profile %s", e.Name)},
+			{Action: "login", Cmd: fmt.Sprintf("haij auth login --profile %s", envelope.ProfileWord(e.Name))},
 		}
 		return emit(env, stdout, stderr, jsonMode, 1)
 	}
 	if errors.Is(err, profile.ErrConfigMissing) {
 		env := envelope.Failure(
 			"profile_not_authenticated",
-			"no config.json found; run `haij auth login` to create one",
+			"no config.json found; run `"+envelope.NextCmd("haij auth login")+"` to create one",
 			nil,
 		)
 		env.Breadcrumbs = []envelope.Breadcrumb{
@@ -820,7 +821,7 @@ func runDeviceFlow(baseURL string, stdout, stderr io.Writer, jsonMode bool) (str
 
 	for {
 		if time.Now().After(deadline) {
-			return "", errors.New("device-flow expired before authorization completed; re-run `haij auth login`")
+			return "", errors.New("device-flow expired before authorization completed; re-run `" + envelope.NextCmd("haij auth login") + "`")
 		}
 
 		tokResp, err := postForm(httpc, strings.TrimRight(baseURL, "/")+"/oauth/device/token", url.Values{
@@ -860,7 +861,7 @@ func runDeviceFlow(baseURL string, stdout, stderr io.Writer, jsonMode bool) (str
 		case "access_denied":
 			return "", errors.New("device-flow rejected: user denied authorization")
 		case "expired_token":
-			return "", errors.New("device-flow expired before authorization completed; re-run `haij auth login`")
+			return "", errors.New("device-flow expired before authorization completed; re-run `" + envelope.NextCmd("haij auth login") + "`")
 		default:
 			if tok.Error != "" {
 				return "", fmt.Errorf("device/token error: %s", tok.Error)

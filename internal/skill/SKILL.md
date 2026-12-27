@@ -1080,7 +1080,9 @@ haij doctor --json
   key, another consent decision, a second webhook, another line in the
   thread).
 - Every breadcrumb's `cmd` is directly pastable; concrete IDs are
-  substituted for placeholders when the value is known.
+  substituted for placeholders when the value is known. With `--profile`
+  on the line, every command haij suggests names that profile too, so it
+  reaches the same workspace.
 
 ## Plan gate
 

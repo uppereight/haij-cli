@@ -158,11 +158,11 @@ func clientFor(globalProfileFlag string, jsonMode bool, stdout, stderr io.Writer
 	if !p.Authenticated() {
 		env := envelope.Failure(
 			"profile_not_authenticated",
-			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, res.Name),
+			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, envelope.ProfileWord(res.Name)),
 			map[string]string{"profile": res.Name},
 		)
 		env.Breadcrumbs = []envelope.Breadcrumb{
-			{Action: "login", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key <token>", res.Name)},
+			{Action: "login", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key <token>", envelope.ProfileWord(res.Name))},
 		}
 		return nil, emit(env, stdout, stderr, jsonMode, 1), false
 	}

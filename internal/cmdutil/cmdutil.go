@@ -85,11 +85,11 @@ func ResolveAndPreflight(opts ResolveOptions) Resolved {
 	if !p.Authenticated() {
 		env := envelope.Failure(
 			"profile_not_authenticated",
-			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, res.Name),
+			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, envelope.ProfileWord(res.Name)),
 			map[string]string{"profile": res.Name},
 		)
 		env.Breadcrumbs = []envelope.Breadcrumb{
-			{Action: "login", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key <token>", res.Name)},
+			{Action: "login", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key <token>", envelope.ProfileWord(res.Name))},
 		}
 		return Resolved{ExitCode: Emit(env, opts.Stdout, opts.Stderr, opts.JSONMode, 1)}
 	}
@@ -355,6 +355,11 @@ func ExitForStatus(status int) int {
 // ShellQuote is envelope.ShellQuote: s as one shell word.
 func ShellQuote(s string) string { return envelope.ShellQuote(s) }
 
+// NextCmd is envelope.NextCmd: cmd, a `haij …` command in a line of text or
+// in a message, with the profile --profile named on this line (#106). A
+// breadcrumb and a Replay get it where they are printed.
+func NextCmd(cmd string) string { return envelope.NextCmd(cmd) }
+
 // ReplayNotice says what a replayed answer means (#47).
 const ReplayNotice = "Replayed: haij returned its stored answer to an earlier request with the same Idempotency-Key (kept 24 hours), so this run changed nothing and the result may no longer be current."
 
@@ -395,9 +400,9 @@ func (r *Replay) Note(stderr io.Writer) {
 	}
 	fmt.Fprintln(stderr, "warning: "+ReplayNotice)
 	if r.Check != "" {
-		fmt.Fprintf(stderr, "  current state: %s\n", r.Check)
+		fmt.Fprintf(stderr, "  current state: %s\n", NextCmd(r.Check))
 	}
 	if r.Again != "" {
-		fmt.Fprintf(stderr, "  to do it again: %s\n", r.Again)
+		fmt.Fprintf(stderr, "  to do it again: %s\n", NextCmd(r.Again))
 	}
 }

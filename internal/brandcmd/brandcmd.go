@@ -121,7 +121,7 @@ func render(out io.Writer, b *client.Brand) {
 	if len(plugins) == 0 {
 		fmt.Fprintln(out, "plugins: (none)")
 	} else {
-		fmt.Fprintf(out, "plugins: %s (their values: haij brand get --json)\n", strings.Join(plugins, ", "))
+		fmt.Fprintf(out, "plugins: %s (their values: %s)\n", strings.Join(plugins, ", "), cmdutil.NextCmd("haij brand get --json"))
 	}
 }
 

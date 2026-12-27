@@ -60,18 +60,24 @@ type Meta struct {
 // is defined by Envelope's struct tags; encoding/json walks fields in
 // declaration order.
 func Render(env Envelope) ([]byte, error) {
-	if env.Breadcrumbs == nil {
-		env.Breadcrumbs = []Breadcrumb{}
-	}
+	env.Breadcrumbs = nextSteps(env.Breadcrumbs)
 	return json.Marshal(env)
+}
+
+// nextSteps is crumbs, never nil, each command with the profile this
+// command line named (#106).
+func nextSteps(crumbs []Breadcrumb) []Breadcrumb {
+	out := make([]Breadcrumb, len(crumbs))
+	for i, b := range crumbs {
+		out[i] = Breadcrumb{Action: b.Action, Cmd: NextCmd(b.Cmd)}
+	}
+	return out
 }
 
 // RenderIndented is a debug helper used by `haij --version --json` and
 // other introspection commands where pretty-printing aids the operator.
 func RenderIndented(env Envelope) ([]byte, error) {
-	if env.Breadcrumbs == nil {
-		env.Breadcrumbs = []Breadcrumb{}
-	}
+	env.Breadcrumbs = nextSteps(env.Breadcrumbs)
 	return json.MarshalIndent(env, "", "  ")
 }
 

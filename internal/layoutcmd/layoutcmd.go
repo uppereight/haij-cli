@@ -93,7 +93,7 @@ func runGet(c *client.Client, stdout, stderr io.Writer, jsonMode bool) int {
 			// No layout yet: say so, and what makes one. Exit 5 as for any 404.
 			e := *apiErr
 			e.Message = strings.TrimSpace(apiErr.Message) +
-				" haij layout create makes it (as haij's email builder does when it first opens the company layout); until then every template is sent as it is."
+				" " + cmdutil.NextCmd("haij layout create") + " makes it (as haij's email builder does when it first opens the company layout); until then every template is sent as it is."
 			return cmdutil.EmitClientError(&e, stdout, stderr, jsonMode, []envelope.Breadcrumb{
 				{Action: "make it", Cmd: "haij layout create"},
 				{Action: "check whether it exists", Cmd: "haij env pull --json | jq .data.email_layout_exists"},

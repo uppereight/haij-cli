@@ -123,7 +123,7 @@ func runChecks(flagProfile, envProfile string) (Result, int) {
 	if p.Authenticated() {
 		res.Token = Check{OK: true, Detail: "token present (length " + strconv.Itoa(len(p.Token)) + ")"}
 	} else {
-		res.Token = Check{OK: false, Detail: "token empty; run `haij auth login`"}
+		res.Token = Check{OK: false, Detail: "token empty; run `" + cmdutil.NextCmd("haij auth login") + "`"}
 	}
 
 	if p.BaseURL == "" {
@@ -328,7 +328,7 @@ func humanize(err error) string {
 		return fmt.Sprintf("profile %q not found", e.Name)
 	}
 	if err == profile.ErrConfigMissing {
-		return "config.json not found; run `haij auth login`"
+		return "config.json not found; run `" + cmdutil.NextCmd("haij auth login") + "`"
 	}
 	return err.Error()
 }

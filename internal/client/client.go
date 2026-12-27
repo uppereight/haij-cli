@@ -32,6 +32,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/uppereight/haij-cli/internal/envelope"
 )
 
 // Config carries the runtime knobs for a single Client instance.
@@ -2301,7 +2303,7 @@ func (c *Client) Entitlements(ctx context.Context) (*Entitlements, error) {
 // the generated SDK lands.
 func (c *Client) Ping(ctx context.Context) error {
 	if c.cfg.BaseURL == "" {
-		return errors.New("client: base_url not configured (run `haij auth login`)")
+		return errors.New("client: base_url not configured (run `" + envelope.NextCmd("haij auth login") + "`)")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.BaseURL+"/health", nil)
 	if err != nil {
@@ -2340,7 +2342,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 // the endpoints whose 200 and 201 mean different things.
 func (c *Client) doStatus(ctx context.Context, method, path string, query url.Values, body any, idempotencyKey string, out any) (int, error) {
 	if c.cfg.BaseURL == "" {
-		return 0, errors.New("client: base_url not configured (run `haij auth login`)")
+		return 0, errors.New("client: base_url not configured (run `" + envelope.NextCmd("haij auth login") + "`)")
 	}
 	endpoint, err := url.Parse(c.cfg.BaseURL)
 	if err != nil {

@@ -426,7 +426,7 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	}
 	replay.Note(stderr)
 	fmt.Fprintln(stdout, summary)
-	fmt.Fprintf(stdout, "Check it with: haij templates get %s\n", t.ID)
+	fmt.Fprintf(stdout, "Check it with: %s\n", cmdutil.NextCmd("haij templates get "+t.ID))
 	templatecheck.Print(stderr, warnings)
 	return 0
 }
@@ -439,7 +439,7 @@ func waitForGeneration(c *client.Client, t *client.EmailTemplate, created []clie
 	for inProgress(generationStatus(t)) {
 		if !time.Now().Before(deadline) {
 			env := envelope.Failure("generation_pending",
-				fmt.Sprintf("Template %s is still generating after %s; check again with haij templates get %s", t.ID, timeout, t.ID),
+				fmt.Sprintf("Template %s is still generating after %s; check again with %s", t.ID, timeout, cmdutil.NextCmd("haij templates get "+t.ID)),
 				failureDetails(t, generationStatus(t), created))
 			env.Breadcrumbs = []envelope.Breadcrumb{{Action: "check generation", Cmd: fmt.Sprintf("haij templates get %s", t.ID)}}
 			return emitWithCreateWarnings(env, created, stdout, stderr, jsonMode)
@@ -475,7 +475,7 @@ func waitForGeneration(c *client.Client, t *client.EmailTemplate, created []clie
 	}
 	replay.Note(stderr)
 	fmt.Fprintln(stdout, summary)
-	fmt.Fprintf(stdout, "Preview it with: haij templates preview %s\n", t.ID)
+	fmt.Fprintf(stdout, "Preview it with: %s\n", cmdutil.NextCmd("haij templates preview "+t.ID))
 	templatecheck.Print(stderr, view.Warnings)
 	return 0
 }
@@ -531,7 +531,7 @@ func emitError(err error, stdout, stderr io.Writer, jsonMode bool) int {
 		// #66: the API edits drafts only.
 		hint = " The API edits drafts only; publishing, archiving and editing a published template stay in haij."
 	case "generation_in_progress":
-		hint = " Wait until haij templates get shows generation.status completed or failed." + retry
+		hint = " Wait until " + cmdutil.NextCmd("haij templates get") + " shows generation.status completed or failed." + retry
 	}
 	// A human sees each rejected field on its own line; --json keeps the
 	// details object as the server sent it.

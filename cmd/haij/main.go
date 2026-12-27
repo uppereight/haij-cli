@@ -80,6 +80,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// preserve --profile semantics across positional subcommand
 	// boundaries (spec 30 tests #53/#54).
 	args, globalProfileFlag := stripGlobalProfile(args)
+	// Every command this run suggests names that profile too (#106).
+	defer envelope.NameProfile(globalProfileFlag)()
 
 	fs := flag.NewFlagSet("haij", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -224,7 +226,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	env := envelope.Failure(
 		"command_not_implemented",
-		fmt.Sprintf("haij %s is not a haij command (and no haij-%s add-on is on PATH); see haij --help", rest[0], rest[0]),
+		fmt.Sprintf("haij %s is not a haij command (and no haij-%s add-on is on PATH); see %s", rest[0], rest[0], envelope.NextCmd("haij --help")),
 		map[string]any{"command": rest[0]},
 	)
 	if subJSON {

@@ -1055,8 +1055,9 @@ haij doctor --json
 - Repository-local `.haij.yaml` overrides `default_profile` when the
   cwd is inside a linked project (spec test #54).
 - Creates send an Idempotency-Key derived from the profile, the command
-  and the values sent (of a flag given twice, the last one; never a
-  webhook's `--secret`), so a rerun within 24h returns
+  and the values sent (of a flag given twice, the last one; `entries
+  create`'s `--data` as typed, so other spacing or key order is another
+  create; never a webhook's `--secret`), so a rerun within 24h returns
   the first resource instead of a second one (spec test #22): `forms
   create`, `workflows create`, `entries create`, `templates create`,
   `cases create` and `webhooks create --secret`. That answer is marked `"replayed": true`,

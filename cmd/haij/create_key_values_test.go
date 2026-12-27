@@ -170,6 +170,9 @@ func TestCreateKeyPairs(t *testing.T) {
 		{"a line that reads like another flag", "templates", []string{"--name", "N", "--brief", "x", "--category", "marketing"}, []string{"--name", "N", "--brief", "x\narg:--category=marketing"}, "created"},
 		{"a line that reads like another flag", "cases", []string{"--subject", "S", "--body", "x", "--priority", "p1"}, []string{"--subject", "S", "--body", "x\narg:--priority=p1"}, "created"},
 		{"the same lines twice", "cases", []string{"--subject", "S", "--body", "x\ny"}, []string{"--subject", "S", "--body", "x\ny"}, "replayed"},
+		{"an empty value is not sent", "workflows", []string{"--name", "N", "--trigger-type", "manual"}, []string{"--name", "N", "--trigger-type", "manual", "--form-id", ""}, "replayed"},
+		{"an empty value is not sent", "templates", []string{"--name", "N", "--brief", "X"}, []string{"--name", "N", "--brief", "X", "--category", "", "--locale", "", "--form-id", "", "--use-company-layout", ""}, "replayed"},
+		{"the key it had in 0.14.7", "workflows", []string{"--name", "N", "--trigger-type", "manual"}, []string{"--name", "N", "--trigger-type", "manual", "--idempotency-key", "haij-cli-9e5a3fceba0454e342105bfb5907c217"}, "replayed"},
 	} {
 		t.Run(tc.family+" "+tc.name, func(t *testing.T) {
 			if got := createKeySecond(t, tc.family, tc.first, tc.second); got != tc.want {

@@ -2504,9 +2504,10 @@ func nonJSONErrorMessage(resp *http.Response, body []byte) string {
 // header so the server returns the same form id.
 //
 // The hash inputs are: profile name, subcommand path, sorted args. args
-// are the values the request sends, one flag=value each, never the flags
-// as typed: haij refuses a key it knows with another request (409), so
-// two different creates must not share one (#105).
+// are the values the request sends, one flag=value each, not the flags as
+// typed (`entries create` does pass its --data as typed): haij refuses a
+// key it knows with another request (409), so two different creates must
+// not share one (#105).
 // Token is intentionally NOT mixed in — two callers with the same
 // profile but different tokens (e.g. mid-rotation) still want the
 // idempotent guard.

@@ -451,7 +451,8 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	replay := &cmdutil.Replay{Again: again + " --no-idempotency"}
 	form, err := c.CreateForm(client.WithResponseInfo(context.Background(), &replay.Info), in, idempotencyKey)
 	if err != nil {
-		return emitClientError(err, stdout, stderr, jsonMode)
+		return emitClientError(err, stdout, stderr, jsonMode,
+			envelope.Breadcrumb{Action: "fix payload and retry", Cmd: "haij forms create --title <non-empty>"})
 	}
 	replay.Check = fmt.Sprintf("haij forms get %s", form.ID)
 
@@ -931,13 +932,14 @@ func emit(env envelope.Envelope, stdout, stderr io.Writer, jsonMode bool, exit i
 }
 
 // emitClientError maps a *client.APIError or generic error into the
-// basecamp envelope and picks an exit code per spec test #8.
-func emitClientError(err error, stdout, stderr io.Writer, jsonMode bool) int {
+// basecamp envelope and picks an exit code per spec test #8. retry is the
+// command's own next step after a 422; without one a 422 has none (#129).
+func emitClientError(err error, stdout, stderr io.Writer, jsonMode bool, retry ...envelope.Breadcrumb) int {
 	var apiErr *client.APIError
 	if errors.As(err, &apiErr) {
 		details := pickDetails(apiErr.Details)
 		env := envelope.Failure(apiErr.Code, apiErr.Message, details)
-		env.Breadcrumbs = breadcrumbsForError(apiErr)
+		env.Breadcrumbs = breadcrumbsForError(apiErr, retry)
 		exit := exitForStatus(apiErr.Status)
 		return emit(env, stdout, stderr, jsonMode, exit)
 	}
@@ -973,7 +975,10 @@ func inAppCode(code string) bool {
 	return false
 }
 
-func breadcrumbsForError(e *client.APIError) []envelope.Breadcrumb {
+// breadcrumbsForError picks the next steps by haij's error code and
+// status. It does not know which command failed, so a 422 gets retry,
+// what that command passed to emitClientError, and nothing else (#129).
+func breadcrumbsForError(e *client.APIError, retry []envelope.Breadcrumb) []envelope.Breadcrumb {
 	switch {
 	case inAppCode(e.Code):
 		// The message ends with the page; a missing scope is a 403 too,
@@ -994,9 +999,7 @@ func breadcrumbsForError(e *client.APIError) []envelope.Breadcrumb {
 			{Action: "review API key scopes", Cmd: "haij apikeys list --json"},
 		}
 	case e.Status == 422, e.Code == "validation_failed":
-		return []envelope.Breadcrumb{
-			{Action: "fix payload and retry", Cmd: "haij forms create --title <non-empty>"},
-		}
+		return retry
 	case e.IsNotFound():
 		return []envelope.Breadcrumb{
 			{Action: "list forms", Cmd: "haij forms list"},

@@ -196,31 +196,24 @@ func runGet(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode 
 func runCreate(c *client.Client, profileName string, args []string, stdout, stderr io.Writer, jsonMode bool) int {
 	in := client.WorkflowInput{}
 	idempotencyKey := ""
-	rawArgs := []string{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
 		case a == "--name" && i+1 < len(args):
 			in.Name = args[i+1]
-			rawArgs = append(rawArgs, "--name="+args[i+1])
 			i++
 		case strings.HasPrefix(a, "--name="):
 			in.Name = strings.TrimPrefix(a, "--name=")
-			rawArgs = append(rawArgs, a)
 		case a == "--trigger-type" && i+1 < len(args):
 			in.TriggerType = args[i+1]
-			rawArgs = append(rawArgs, "--trigger-type="+args[i+1])
 			i++
 		case strings.HasPrefix(a, "--trigger-type="):
 			in.TriggerType = strings.TrimPrefix(a, "--trigger-type=")
-			rawArgs = append(rawArgs, a)
 		case a == "--form-id" && i+1 < len(args):
 			in.FormID = args[i+1]
-			rawArgs = append(rawArgs, "--form-id="+args[i+1])
 			i++
 		case strings.HasPrefix(a, "--form-id="):
 			in.FormID = strings.TrimPrefix(a, "--form-id=")
-			rawArgs = append(rawArgs, a)
 		case a == "--definition" || strings.HasPrefix(a, "--definition="):
 			return refuseDefinition(stdout, stderr, jsonMode)
 		case a == "--idempotency-key" && i+1 < len(args):
@@ -240,16 +233,27 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 		return cmdutil.Emit(env, stdout, stderr, jsonMode, 2)
 	}
 
+	// The fields the request sends, in one order: the derived key and the
+	// command that does it again are built from them, so a flag given
+	// twice counts once, as the value the request carries (#105).
+	fields := [][2]string{
+		{"--name", in.Name}, {"--trigger-type", in.TriggerType}, {"--form-id", in.FormID},
+	}
+	var keyArgs []string
+	again := "haij workflows create"
+	for _, kv := range fields {
+		if kv[1] != "" {
+			keyArgs = append(keyArgs, kv[0]+"="+kv[1])
+			again += " " + kv[0] + " " + cmdutil.ShellQuote(kv[1])
+		}
+	}
+
 	// A rerun within 24 hours returns the first workflow; that answer is
 	// a replay, flagged as one (#47).
 	if idempotencyKey == "" {
-		idempotencyKey = client.IdempotencyKey(profileName, "workflows.create", rawArgs)
+		idempotencyKey = client.IdempotencyKey(profileName, "workflows.create", keyArgs)
 	}
 
-	again := "haij workflows create --name " + cmdutil.ShellQuote(in.Name) + " --trigger-type " + cmdutil.ShellQuote(in.TriggerType)
-	if in.FormID != "" {
-		again += " --form-id " + in.FormID
-	}
 	replay := &cmdutil.Replay{Again: again + " --idempotency-key <new-key>"}
 	wf, err := c.CreateWorkflow(client.WithResponseInfo(context.Background(), &replay.Info), in, idempotencyKey)
 	if err != nil {
@@ -283,17 +287,14 @@ func runUpdate(c *client.Client, profileName string, args []string, stdout, stde
 	id := ""
 	in := client.WorkflowInput{}
 	idempotencyKey := ""
-	rawArgs := []string{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
 		case a == "--name" && i+1 < len(args):
 			in.Name = args[i+1]
-			rawArgs = append(rawArgs, "--name="+args[i+1])
 			i++
 		case strings.HasPrefix(a, "--name="):
 			in.Name = strings.TrimPrefix(a, "--name=")
-			rawArgs = append(rawArgs, a)
 		case a == "--definition" || strings.HasPrefix(a, "--definition="):
 			return refuseDefinition(stdout, stderr, jsonMode)
 		case a == "--idempotency-key" && i+1 < len(args):

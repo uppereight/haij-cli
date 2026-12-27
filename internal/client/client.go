@@ -2503,7 +2503,11 @@ func nonJSONErrorMessage(resp *http.Response, body []byte) string {
 // the same shell must auto-generate the SAME `Idempotency-Key`
 // header so the server returns the same form id.
 //
-// The hash inputs are: profile name, subcommand path, sorted args.
+// The hash inputs are: profile name, subcommand path, sorted args. args
+// are the values the request sends, one flag=value each, not the flags as
+// typed (`entries create` does pass its --data as typed): haij refuses a
+// key it knows with another request (409), so two different creates must
+// not share one (#105).
 // Token is intentionally NOT mixed in — two callers with the same
 // profile but different tokens (e.g. mid-rotation) still want the
 // idempotent guard.
@@ -2515,7 +2519,10 @@ func IdempotencyKey(profile, command string, args []string) string {
 	copy(sorted, args)
 	sort.Strings(sorted)
 	for _, a := range sorted {
-		fmt.Fprintf(h, "arg:%s\n", a)
+		// A line in a value that starts like the next arg gets a second
+		// colon, so it cannot pass for one. Any other value is hashed as it
+		// is, and keeps its key across an update.
+		fmt.Fprintf(h, "arg:%s\n", strings.ReplaceAll(a, "\narg:", "\narg::"))
 	}
 	sum := h.Sum(nil)
 	return "haij-cli-" + hex.EncodeToString(sum[:16])

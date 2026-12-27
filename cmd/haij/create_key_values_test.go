@@ -166,11 +166,25 @@ func TestCreateKeyPairs(t *testing.T) {
 		{"an empty value is not sent", "forms", []string{"--title", "T"}, []string{"--title", "T", "--description", ""}, "replayed"},
 		{"a switch given twice", "templates", []string{"--name", "N", "--brief", "X", "--rating"}, []string{"--name", "N", "--brief", "X", "--rating", "--rating"}, "replayed"},
 		{"a switch left out, then given", "templates", []string{"--name", "N", "--brief", "X"}, []string{"--name", "N", "--brief", "X", "--rating"}, "created"},
+		{"a line that reads like another flag", "forms", []string{"--title", "T", "--description", "x", "--display-mode", "hybrid"}, []string{"--title", "T", "--description", "x\narg:--display-mode=hybrid"}, "created"},
+		{"a line that reads like another flag", "templates", []string{"--name", "N", "--brief", "x", "--category", "marketing"}, []string{"--name", "N", "--brief", "x\narg:--category=marketing"}, "created"},
+		{"a line that reads like another flag", "cases", []string{"--subject", "S", "--body", "x", "--priority", "p1"}, []string{"--subject", "S", "--body", "x\narg:--priority=p1"}, "created"},
+		{"the same lines twice", "cases", []string{"--subject", "S", "--body", "x\ny"}, []string{"--subject", "S", "--body", "x\ny"}, "replayed"},
 	} {
 		t.Run(tc.family+" "+tc.name, func(t *testing.T) {
 			if got := createKeySecond(t, tc.family, tc.first, tc.second); got != tc.want {
 				t.Errorf("%q after %q: %s, want %s", tc.second, tc.first, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestCreateKeyStaysAcrossUpdate: a create gives the key it gave in
+// 0.14.7, also with a value of several lines, so a rerun across the update
+// finds the first record. With another key here it makes a second one.
+func TestCreateKeyStaysAcrossUpdate(t *testing.T) {
+	const want = "haij-cli-e42af554bbd5357ffaaf98504d17ec17"
+	if got := client.IdempotencyKey("default", "forms.create", []string{"--title=T", "--description=one\ntwo"}); got != want {
+		t.Errorf("key = %s, want %s", got, want)
 	}
 }

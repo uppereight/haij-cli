@@ -53,10 +53,10 @@ func Run(args []string, globalProfileFlag string, jsonMode bool, stdout, stderr 
 type session struct {
 	stdout, stderr io.Writer
 	jsonMode       bool
-	// profileArg is " --profile <name>" when this command line chose the
-	// profile (--profile, or HAIJ_PROFILE without HAIJ_API_KEY), so a
-	// breadcrumb pasted later reaches the same workspace.
-	profileArg string
+	// profile is the one this command line chose (--profile, or
+	// HAIJ_PROFILE without HAIJ_API_KEY), "" otherwise: a generated command
+	// names it, so a breadcrumb pasted later reaches the same workspace.
+	profile string
 	// connect resolves the profile, builds the client and runs the
 	// entitlement preflight. A subcommand calls it only after its
 	// arguments are read and checked: a refusal sends nothing, not even
@@ -66,7 +66,7 @@ type session struct {
 
 // cmd spells a `haij cases …` command for a breadcrumb or a hint.
 func (x *session) cmd(format string, a ...any) string {
-	return "haij" + x.profileArg + " cases " + fmt.Sprintf(format, a...)
+	return envelope.WithProfile("haij cases "+fmt.Sprintf(format, a...), x.profile)
 }
 
 func (x *session) emit(env envelope.Envelope, exit int) int {
@@ -114,7 +114,7 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 		return 0
 	}
 
-	x := &session{stdout: stdout, stderr: stderr, jsonMode: jsonMode, profileArg: profileArg(globalProfileFlag)}
+	x := &session{stdout: stdout, stderr: stderr, jsonMode: jsonMode, profile: chosenProfile(globalProfileFlag)}
 	x.connect = func() cmdutil.Resolved {
 		return cmdutil.ResolveAndPreflight(cmdutil.ResolveOptions{
 			GlobalProfileFlag: globalProfileFlag,
@@ -127,18 +127,15 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 	return run(x, rest)
 }
 
-// profileArg is the profile a generated command must name: the one
+// chosenProfile is the profile a generated command must name: the one
 // --profile gave, else HAIJ_PROFILE's (which HAIJ_API_KEY outranks).
 // A profile picked by .haij.yaml or default_profile needs none.
-func profileArg(flag string) string {
+func chosenProfile(flag string) string {
 	name := strings.TrimSpace(flag)
 	if name == "" && strings.TrimSpace(os.Getenv("HAIJ_API_KEY")) == "" {
 		name = strings.TrimSpace(os.Getenv("HAIJ_PROFILE"))
 	}
-	if name == "" {
-		return ""
-	}
-	return " --profile " + cmdutil.ShellQuote(name)
+	return name
 }
 
 // takesValue reports whether the value flag at args[i] has a value to

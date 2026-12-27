@@ -15,7 +15,6 @@ import (
 	"io"
 	"os"
 	"reflect"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -353,17 +352,8 @@ func ExitForStatus(status int) int {
 	}
 }
 
-var plainWord = regexp.MustCompile(`^[A-Za-z0-9._@:/+=,-]+$`)
-
-// ShellQuote returns s as one POSIX shell word, for a breadcrumb command
-// a person or agent pastes back: unchanged when it is plain, otherwise
-// single-quoted.
-func ShellQuote(s string) string {
-	if plainWord.MatchString(s) {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
+// ShellQuote is envelope.ShellQuote: s as one shell word.
+func ShellQuote(s string) string { return envelope.ShellQuote(s) }
 
 // ReplayNotice says what a replayed answer means (#47).
 const ReplayNotice = "Replayed: haij returned its stored answer to an earlier request with the same Idempotency-Key (kept 24 hours), so this run changed nothing and the result may no longer be current."

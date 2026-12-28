@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/uppereight/haij-cli/internal/client"
+	"github.com/uppereight/haij-cli/internal/envelope"
 )
 
 // Version is the binary's version, which cmd/haij sets before Run; the
@@ -76,23 +77,29 @@ func (o revokeOutcome) stillActive() bool {
 	return o == revokeNotLoginKey || o == revokeNotOffered || o == revokeFailed
 }
 
-// revokeHowTo is how a person revokes a key the CLI could not.
-const revokeHowTo = "revoke it in haij under Settings → API keys, or with `haij apikeys revoke <id>` from a profile that is still signed in (`haij apikeys list` shows its prefix)"
-
 // describe says what happened to the key, for a sentence that begins
-// with what (e.g. "the key", "the profile's previous key").
-func (o revokeOutcome) describe(what string) string {
+// with what (e.g. "the key", "the profile's previous key"). signedIn is
+// whether the profile is known to be signed in to the key's workspace now.
+// After a logout, or a login to a workspace that is another or may be, the
+// two commands are for another profile, so they do not name this one.
+func (o revokeOutcome) describe(what string, signedIn bool) string {
+	revoke, list := "haij apikeys revoke <id>", "haij apikeys list"
+	if signedIn {
+		revoke, list = envelope.NextCmd(revoke), envelope.NextCmd(list)
+	}
+	// How a person revokes a key the CLI could not.
+	howTo := "revoke it in haij under Settings → API keys, or with `" + revoke + "` from a profile that is still signed in (`" + list + "` shows its prefix)"
 	switch o {
 	case revokeDone:
 		return what + " was revoked on the server"
 	case revokeNotLoginKey:
-		return what + " is still active on the server: it was not made by a browser sign-in (an API key pasted with --api-key), which haij does not revoke from here; " + revokeHowTo
+		return what + " is still active on the server: it was not made by a browser sign-in (an API key pasted with --api-key), which haij does not revoke from here; " + howTo
 	case revokeUnknownKey:
 		return "haij no longer accepts " + what + " (revoked already, or not a key of this server); nothing to revoke"
 	case revokeNotOffered:
-		return what + " is still active on the server: this server does not offer browser sign-in, so it revokes nothing from here; " + revokeHowTo
+		return what + " is still active on the server: this server does not offer browser sign-in, so it revokes nothing from here; " + howTo
 	default:
-		return "could not reach haij to revoke " + what + ", so it may still be active; " + revokeHowTo
+		return "could not reach haij to revoke " + what + ", so it may still be active; " + howTo
 	}
 }
 

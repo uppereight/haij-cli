@@ -95,7 +95,7 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 	}
 	_ = tw.Flush()
 	if next != "" {
-		fmt.Fprintf(stdout, "\nMore: %s\n", next)
+		fmt.Fprintf(stdout, "\nMore: %s\n", cmdutil.NextCmd(next))
 	}
 	return 0
 }
@@ -171,7 +171,7 @@ func parseArgs(args []string) (client.SearchOptions, *usageError) {
 	}
 	opts.Query = strings.TrimSpace(strings.Join(words, " "))
 	if opts.Query == "" {
-		return opts, &usageError{"missing_query", "haij search requires a query: haij search <query>"}
+		return opts, &usageError{"missing_query", "haij search requires a query: " + cmdutil.NextCmd("haij search <query>")}
 	}
 	return opts, nil
 }

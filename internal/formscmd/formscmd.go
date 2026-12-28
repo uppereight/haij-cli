@@ -176,11 +176,11 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 	if !p.Authenticated() {
 		env := envelope.Failure(
 			"profile_not_authenticated",
-			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, res.Name),
+			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, envelope.ProfileWord(res.Name)),
 			map[string]string{"profile": res.Name},
 		)
 		env.Breadcrumbs = []envelope.Breadcrumb{
-			{Action: "login", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key <token>", res.Name)},
+			{Action: "login", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key <token>", envelope.ProfileWord(res.Name))},
 		}
 		return emit(env, stdout, stderr, jsonMode, 1)
 	}
@@ -473,7 +473,7 @@ func runCreate(c *client.Client, profileName string, args []string, stdout, stde
 	}
 	replay.Note(stderr)
 	fmt.Fprintf(stdout, "Created form %s — \"%s\" (status=%s)\n", form.ID, form.Title, form.Status)
-	fmt.Fprintf(stdout, "Next: haij forms publish %s\n", form.ID)
+	fmt.Fprintf(stdout, "Next: %s\n", cmdutil.NextCmd("haij forms publish "+form.ID))
 	return 0
 }
 
@@ -827,7 +827,7 @@ func runUpdate(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 	// is not "the default language", so it is refused rather than dropped.
 	if locale != nil {
 		if strings.TrimSpace(*locale) == "" {
-			return emit(envelope.Failure("validation_failed", "--locale needs one of the form's languages (haij forms get <id> lists them)", nil), stdout, stderr, jsonMode, 2)
+			return emit(envelope.Failure("validation_failed", "--locale needs one of the form's languages ("+cmdutil.NextCmd("haij forms get <id>")+" lists them)", nil), stdout, stderr, jsonMode, 2)
 		}
 		in.Locale = *locale
 	}

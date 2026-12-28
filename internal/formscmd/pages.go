@@ -89,7 +89,7 @@ func parsePageArgs(args []string) pageArgs {
 	}
 	if f.locale != nil {
 		if strings.TrimSpace(*f.locale) == "" && f.err == "" {
-			f.err = "--locale needs one of the form's languages (haij forms get <form_id> lists them)"
+			f.err = "--locale needs one of the form's languages (" + cmdutil.NextCmd("haij forms get <form_id>") + " lists them)"
 		}
 		f.in.Locale = *f.locale
 	}

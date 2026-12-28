@@ -262,7 +262,7 @@ func runList(c *client.Client, args []string, stdout, stderr io.Writer, jsonMode
 	_ = tw.Flush()
 	if page.HasMore {
 		// A consent-filtered page can be short, or empty, with more to come.
-		fmt.Fprintf(stderr, "more: %s\n", nextPageCmd(opts, page.NextCursor))
+		fmt.Fprintf(stderr, "more: %s\n", cmdutil.NextCmd(nextPageCmd(opts, page.NextCursor)))
 	}
 	return 0
 }
@@ -371,7 +371,7 @@ func runUpsert(c *client.Client, args []string, stdout, stderr io.Writer, jsonMo
 	if !created {
 		// First write wins on a found contact: the server attached any new
 		// identifier and left name, locale and traits as they were.
-		summary = fmt.Sprintf("Found existing contact %s; its name, locale and traits are unchanged (use haij contacts update)", ct.ID)
+		summary = fmt.Sprintf("Found existing contact %s; its name, locale and traits are unchanged (use %s)", ct.ID, cmdutil.NextCmd("haij contacts update"))
 	}
 	return emitContact(ct, summary, stdout, jsonMode)
 }
@@ -674,7 +674,7 @@ func emitError(err error, stdout, stderr io.Writer, jsonMode bool) int {
 	hint := ""
 	if apiErr.Status == 403 && strings.Contains(apiErr.Message, "contacts scope") {
 		hint = " Use a key with the contacts scope: create one in haij under Settings → API keys " +
-			"(haij apikeys create can only give a new key scopes the calling key holds)."
+			"(" + cmdutil.NextCmd("haij apikeys create") + " can only give a new key scopes the calling key holds)."
 	}
 	if !jsonMode && apiErr.Status == 422 {
 		for _, line := range cmdutil.FieldErrorLines(cmdutil.PickDetails(apiErr.Details)) {

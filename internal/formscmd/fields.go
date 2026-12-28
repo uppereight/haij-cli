@@ -165,7 +165,7 @@ func parseFieldArgs(args []string) fieldArgs {
 	// is refused rather than read as "the default language".
 	if f.locale != nil {
 		if strings.TrimSpace(*f.locale) == "" && f.err == "" {
-			f.err = "--locale needs one of the form's languages (haij forms get <form_id> lists them)"
+			f.err = "--locale needs one of the form's languages (" + cmdutil.NextCmd("haij forms get <form_id>") + " lists them)"
 		}
 		f.in.Locale = *f.locale
 	}
@@ -180,7 +180,7 @@ func parseFieldArgs(args []string) fieldArgs {
 	case f.in.TopLevel && f.in.ColumnIndex != nil:
 		f.err = "--column-index has no meaning with --top-level: a top-level field has no column"
 	case f.in.FormPageID != nil && strings.TrimSpace(*f.in.FormPageID) == "":
-		f.err = "--page-id needs the id of one of the form's sections (haij forms pages list); --no-page takes a field off its section"
+		f.err = "--page-id needs the id of one of the form's sections (" + cmdutil.NextCmd("haij forms pages list") + "); --no-page takes a field off its section"
 	case f.in.FormPageID != nil && f.in.NoPage:
 		f.err = "--page-id and --no-page contradict each other: give one"
 	}
@@ -402,7 +402,7 @@ func runFieldsAdd(c *client.Client, args []string, stdout, stderr io.Writer, jso
 	case f.formID == "":
 		return emit(envelope.Failure("missing_form_id", "haij forms fields add requires --form-id <form_id>", nil), stdout, stderr, jsonMode, 2)
 	case f.in.FieldType == nil || *f.in.FieldType == "":
-		return emit(envelope.Failure("missing_type", "haij forms fields add requires --type <field_type> (haij forms fields --help lists them)", nil), stdout, stderr, jsonMode, 2)
+		return emit(envelope.Failure("missing_type", "haij forms fields add requires --type <field_type> ("+cmdutil.NextCmd("haij forms fields --help")+" lists them)", nil), stdout, stderr, jsonMode, 2)
 	}
 	// No derived Idempotency-Key: two identical fields (two dividers, two
 	// spacers) are a normal form. Pass --idempotency-key to make a retry

@@ -134,7 +134,7 @@ var nextTexts = []struct{ how, line, want string }{
 	{"ok", "search --limit 1", "requires a query: haij@ search <query>"},
 	{"ok", "templates create --name N --brief B --wait", "Preview it with: haij@ templates preview r1"},
 	{"running", "templates create --name N --brief B --wait --timeout 1ms", "check again with haij@ templates get r1"},
-	{"ok", "auth login --base-url URL", "re-run `haij@ auth login`"},
+	{"ok", "auth login --base-url URL", "re-run `haij@ auth login --base-url http://127.0.0.1:"},
 	{"no address", "forms list", "run `haij@ auth login`"},
 	{"ok", "forms list --no-such-flag --json", `"cmd":"haij@ forms list --help"`},
 	{"ok", "no-such-command", "see haij@ --help"},

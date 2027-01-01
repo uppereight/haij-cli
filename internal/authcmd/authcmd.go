@@ -194,7 +194,7 @@ func runLogout(args []string, globalProfileFlag string, jsonMode bool, stdout, s
 		outcome := revokeToken(p.BaseURL, p.Token)
 		data["revoked"] = outcome == revokeDone
 		data["server"] = string(outcome)
-		summary += "; " + outcome.describe("the key", false)
+		summary += "; " + outcome.describe("the key", "")
 	}
 	p.Token = ""
 	if p.Entitlements != nil {
@@ -381,6 +381,7 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 	var (
 		apiKey           string
 		baseURL          = profile.DefaultBaseURL
+		server           string // " --base-url <url>" when the line gave one: a sign-in it suggests goes there too (#137)
 		profileName      = globalProfileFlag
 		skipEntitlements bool
 	)
@@ -395,9 +396,11 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 			apiKey = strings.TrimPrefix(a, "--api-key=")
 		case a == "--base-url" && i+1 < len(args):
 			baseURL = args[i+1]
+			server = " --base-url " + envelope.ShellQuote(baseURL)
 			i++
 		case strings.HasPrefix(a, "--base-url="):
 			baseURL = strings.TrimPrefix(a, "--base-url=")
+			server = " --base-url " + envelope.ShellQuote(baseURL)
 		case a == "--profile" && i+1 < len(args):
 			profileName = args[i+1]
 			i++
@@ -423,7 +426,7 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 		// A server that does not offer it answers 404 on
 		// /oauth/device/code: then an API key is the way in. Spec 30
 		// test #62.
-		token, err := runDeviceFlow(baseURL, stdout, stderr, jsonMode)
+		token, err := runDeviceFlow(baseURL, envelope.NextCmd("haij auth login"+server), stdout, stderr, jsonMode)
 		if err != nil {
 			if errors.Is(err, errDeviceFlowDisabled) {
 				env := envelope.Failure(
@@ -432,13 +435,13 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 					map[string]string{"base_url": baseURL},
 				)
 				env.Breadcrumbs = []envelope.Breadcrumb{
-					{Action: "sign in with an API key", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key haij_xxxx", envelope.ProfileWord(profileName))},
+					{Action: "sign in with an API key", Cmd: fmt.Sprintf("haij auth login --profile %s%s --api-key haij_xxxx", envelope.ProfileWord(profileName), server)},
 				}
 				return emit(env, stdout, stderr, jsonMode, 2)
 			}
 			env := envelope.Failure("device_flow_failed", err.Error(), nil)
 			env.Breadcrumbs = []envelope.Breadcrumb{
-				{Action: "use api-key instead", Cmd: "haij auth login --api-key haij_xxxx"},
+				{Action: "use api-key instead", Cmd: "haij auth login" + server + " --api-key haij_xxxx"},
 			}
 			return emit(env, stdout, stderr, jsonMode, 1)
 		}
@@ -460,11 +463,11 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 		if errors.As(err, &apiErr) && apiErr.Status == 401 {
 			env := envelope.Failure(
 				"unauthorized",
-				"API key was rejected — check the token and base URL",
+				"API key was rejected — check the token and base URL, or make a new key in haij under Settings → API keys",
 				map[string]string{"base_url": baseURL},
 			)
 			env.Breadcrumbs = []envelope.Breadcrumb{
-				{Action: "regenerate API key", Cmd: "haij apikeys create --label cli"},
+				{Action: "sign in through the browser", Cmd: fmt.Sprintf("haij auth login --profile %s%s", envelope.ProfileWord(profileName), server)},
 				{Action: "diagnose", Cmd: "haij doctor"},
 			}
 			return emit(env, stdout, stderr, jsonMode, 4)
@@ -554,7 +557,11 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 		outcome := revokeToken(oldBase, old.Token)
 		data["previous_key"] = string(outcome)
 		moved := old.CompanySlug != "" && old.CompanySlug != whoami.CompanySlug
-		previous = "; " + outcome.describe("the profile's previous key", sameWorkspace(old, cfg.Profiles[profileName]))
+		signedIn := ""
+		if sameWorkspace(old, cfg.Profiles[profileName]) {
+			signedIn = profileName
+		}
+		previous = "; " + outcome.describe("the profile's previous key", signedIn)
 		if moved {
 			previous += fmt.Sprintf(". The profile was workspace %s before; keep one profile per workspace with --profile <slug>", old.CompanySlug)
 		}
@@ -575,7 +582,7 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 		fmt.Sprintf("Wrote profile %q (%s, plan=%s) to %s", profileName, whoami.CompanySlug, whoami.Plan, mustConfigPath())+previous,
 		[]envelope.Breadcrumb{
 			{Action: "verify identity", Cmd: fmt.Sprintf("haij auth whoami --profile %s --json", envelope.ProfileWord(profileName))},
-			{Action: "preflight diagnostics", Cmd: "haij doctor"},
+			{Action: "preflight diagnostics", Cmd: envelope.WithProfile("haij doctor", profileName)},
 			{Action: "list forms", Cmd: fmt.Sprintf("haij --profile %s forms list", envelope.ProfileWord(profileName))},
 		},
 	)
@@ -770,8 +777,9 @@ type deviceTokenResponse struct {
 // until success, expiry, or unrecoverable error. On success it
 // returns the bearer access token; on flag-off it returns
 // errDeviceFlowDisabled so the caller can render the canonical
-// missing_api_key envelope. Spec 30 test #62.
-func runDeviceFlow(baseURL string, stdout, stderr io.Writer, jsonMode bool) (string, error) {
+// missing_api_key envelope. again is the command to start over with,
+// which it names when the code ran out. Spec 30 test #62.
+func runDeviceFlow(baseURL, again string, stdout, stderr io.Writer, jsonMode bool) (string, error) {
 	if baseURL == "" {
 		return "", errors.New("base_url required")
 	}
@@ -834,7 +842,7 @@ func runDeviceFlow(baseURL string, stdout, stderr io.Writer, jsonMode bool) (str
 
 	for {
 		if time.Now().After(deadline) {
-			return "", errors.New("device-flow expired before authorization completed; re-run `" + envelope.NextCmd("haij auth login") + "`")
+			return "", errors.New("device-flow expired before authorization completed; re-run `" + again + "`")
 		}
 
 		tokResp, err := postForm(httpc, strings.TrimRight(baseURL, "/")+"/oauth/device/token", url.Values{
@@ -874,7 +882,7 @@ func runDeviceFlow(baseURL string, stdout, stderr io.Writer, jsonMode bool) (str
 		case "access_denied":
 			return "", errors.New("device-flow rejected: user denied authorization")
 		case "expired_token":
-			return "", errors.New("device-flow expired before authorization completed; re-run `" + envelope.NextCmd("haij auth login") + "`")
+			return "", errors.New("device-flow expired before authorization completed; re-run `" + again + "`")
 		default:
 			if tok.Error != "" {
 				return "", fmt.Errorf("device/token error: %s", tok.Error)

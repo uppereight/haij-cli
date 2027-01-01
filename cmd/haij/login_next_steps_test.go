@@ -147,3 +147,30 @@ func TestLoginStepsKeepBaseURL(t *testing.T) {
 		}
 	}
 }
+
+// TestLoginRejectedKeySteps: a key that haij rejects is answered with where
+// a new one is made, a sign-in that can be run as it stands, and haij doctor
+// (#135). The sign-in goes to the server the line named (#137).
+func TestLoginRejectedKeySteps(t *testing.T) {
+	loginHome(t, nil)
+	for _, tc := range []struct {
+		named string
+		args  []string
+		steps []string
+	}{
+		{"", nil, []string{"haij auth login --profile default", "haij doctor"}},
+		{"", []string{"--base-url", loginServer}, []string{"haij auth login --profile default" + loginAt, "haij doctor"}},
+		{"acme staging", []string{"--base-url", loginServer}, []string{"haij auth login --profile 'acme staging'" + loginAt, "haij --profile 'acme staging' doctor"}},
+	} {
+		got := runLogin(t, "rejected key", tc.named, append([]string{"--api-key", "haij_bad"}, tc.args...)...)
+		if got.exit != 4 || got.code != "unauthorized" {
+			t.Errorf("--profile %q, %q: exit=%d code=%q, want 4 unauthorized", tc.named, tc.args, got.exit, got.code)
+		}
+		if want := "make a new key in haij under Settings → API keys"; !strings.Contains(got.message, want) {
+			t.Errorf("--profile %q, %q: want %q in %q", tc.named, tc.args, want, got.message)
+		}
+		if !reflect.DeepEqual(got.steps, tc.steps) {
+			t.Errorf("--profile %q, %q: next steps %q, want %q", tc.named, tc.args, got.steps, tc.steps)
+		}
+	}
+}

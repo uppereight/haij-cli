@@ -463,11 +463,11 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 		if errors.As(err, &apiErr) && apiErr.Status == 401 {
 			env := envelope.Failure(
 				"unauthorized",
-				"API key was rejected — check the token and base URL",
+				"API key was rejected — check the token and base URL, or make a new key in haij under Settings → API keys",
 				map[string]string{"base_url": baseURL},
 			)
 			env.Breadcrumbs = []envelope.Breadcrumb{
-				{Action: "regenerate API key", Cmd: "haij apikeys create --label cli"},
+				{Action: "sign in through the browser", Cmd: fmt.Sprintf("haij auth login --profile %s%s", envelope.ProfileWord(profileName), server)},
 				{Action: "diagnose", Cmd: "haij doctor"},
 			}
 			return emit(env, stdout, stderr, jsonMode, 4)

@@ -194,7 +194,7 @@ func runLogout(args []string, globalProfileFlag string, jsonMode bool, stdout, s
 		outcome := revokeToken(p.BaseURL, p.Token)
 		data["revoked"] = outcome == revokeDone
 		data["server"] = string(outcome)
-		summary += "; " + outcome.describe("the key", false)
+		summary += "; " + outcome.describe("the key", "")
 	}
 	p.Token = ""
 	if p.Entitlements != nil {
@@ -557,7 +557,11 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 		outcome := revokeToken(oldBase, old.Token)
 		data["previous_key"] = string(outcome)
 		moved := old.CompanySlug != "" && old.CompanySlug != whoami.CompanySlug
-		previous = "; " + outcome.describe("the profile's previous key", sameWorkspace(old, cfg.Profiles[profileName]))
+		signedIn := ""
+		if sameWorkspace(old, cfg.Profiles[profileName]) {
+			signedIn = profileName
+		}
+		previous = "; " + outcome.describe("the profile's previous key", signedIn)
 		if moved {
 			previous += fmt.Sprintf(". The profile was workspace %s before; keep one profile per workspace with --profile <slug>", old.CompanySlug)
 		}
@@ -578,7 +582,7 @@ func runLogin(args []string, globalProfileFlag string, jsonMode bool, stdout, st
 		fmt.Sprintf("Wrote profile %q (%s, plan=%s) to %s", profileName, whoami.CompanySlug, whoami.Plan, mustConfigPath())+previous,
 		[]envelope.Breadcrumb{
 			{Action: "verify identity", Cmd: fmt.Sprintf("haij auth whoami --profile %s --json", envelope.ProfileWord(profileName))},
-			{Action: "preflight diagnostics", Cmd: "haij doctor"},
+			{Action: "preflight diagnostics", Cmd: envelope.WithProfile("haij doctor", profileName)},
 			{Action: "list forms", Cmd: fmt.Sprintf("haij --profile %s forms list", envelope.ProfileWord(profileName))},
 		},
 	)

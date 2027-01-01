@@ -174,3 +174,38 @@ func TestLoginRejectedKeySteps(t *testing.T) {
 		}
 	}
 }
+
+// TestLoginNamesProfileItWrote: a login without --profile writes the profile
+// default, whatever profile is selected, and every command it suggests names
+// that one (#138). The two about the key it replaced do so only when that
+// key is known to be of the same workspace (#106).
+func TestLoginNamesProfileItWrote(t *testing.T) {
+	for _, tc := range []struct {
+		named   string // the --profile of the line
+		written string // the profile that the login writes, as a shell word
+		slug    string // the workspace of the key that it replaces
+		keys    string // what the two commands about that key start with
+	}{
+		{"", "default", "acme", "haij --profile default"},
+		{"", "default", "other", "haij"},
+		{"", "default", "", "haij"}, // not known
+		{"acme staging", "'acme staging'", "acme", "haij --profile 'acme staging'"},
+	} {
+		loginHome(t, &profile.Config{DefaultProfile: "main", Profiles: map[string]*profile.Profile{
+			"main":                        {BaseURL: loginServer, Token: "haij_main", CompanySlug: "main"},
+			strings.Trim(tc.written, "'"): {BaseURL: loginServer, Token: "haij_old", CompanySlug: tc.slug},
+		}})
+		t.Setenv("HAIJ_PROFILE", "main")
+		got := runLogin(t, "accepted key", tc.named, "--api-key", "haij_new", "--base-url", loginServer)
+		if got.exit != 0 {
+			t.Errorf("--profile %q: exit=%d, want success: %s", tc.named, got.exit, got.message)
+		}
+		if want := []string{"haij auth whoami --profile " + tc.written + " --json", "haij --profile " + tc.written + " doctor",
+			"haij --profile " + tc.written + " forms list"}; !reflect.DeepEqual(got.steps, want) {
+			t.Errorf("--profile %q: next steps %q, want %q", tc.named, got.steps, want)
+		}
+		if want := "with `" + tc.keys + " apikeys revoke <id>` from a profile that is still signed in (`" + tc.keys + " apikeys list` shows its prefix)"; !strings.Contains(got.message, want) {
+			t.Errorf("--profile %q, a key of workspace %q replaced: want %q in %q", tc.named, tc.slug, want, got.message)
+		}
+	}
+}

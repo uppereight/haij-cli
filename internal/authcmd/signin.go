@@ -79,14 +79,11 @@ func (o revokeOutcome) stillActive() bool {
 
 // describe says what happened to the key, for a sentence that begins
 // with what (e.g. "the key", "the profile's previous key"). signedIn is
-// whether the profile is known to be signed in to the key's workspace now.
-// After a logout, or a login to a workspace that is another or may be, the
-// two commands are for another profile, so they do not name this one.
-func (o revokeOutcome) describe(what string, signedIn bool) string {
-	revoke, list := "haij apikeys revoke <id>", "haij apikeys list"
-	if signedIn {
-		revoke, list = envelope.NextCmd(revoke), envelope.NextCmd(list)
-	}
+// the profile known to be signed in to the key's workspace now, which the
+// two commands name. After a logout, or a login to a workspace that is
+// another or may be, it is "": they are for another profile.
+func (o revokeOutcome) describe(what, signedIn string) string {
+	revoke, list := envelope.WithProfile("haij apikeys revoke <id>", signedIn), envelope.WithProfile("haij apikeys list", signedIn)
 	// How a person revokes a key the CLI could not.
 	howTo := "revoke it in haij under Settings → API keys, or with `" + revoke + "` from a profile that is still signed in (`" + list + "` shows its prefix)"
 	switch o {

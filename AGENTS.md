@@ -89,16 +89,23 @@ daily). Nothing else is gated. There is no dev server.
   `HAIJ_REPO_DIR`; ref `HAIJ_REF`) the suite also compares the snapshot with the
   checkout's spec and Ruby constant. The MCP tool catalogue as a whole used to
   mirror `Haij::McpToolBuilder`; it now leads and is not kept in parity.
-- **Tests never hit a real server.** Every command test spins up `httptest.Server`
+- **Tests never hit a real server.** Command tests spin up `httptest.Server`
   fixtures. `internal/idemfake` puts haij's Idempotency-Key cache (replay by key,
-  method, path and body as 200; 409 on another body) in front of one. A green suite
-  does not prove the endpoint exists in Rails; check `config/routes.rb` in the
-  monorepo before adding a client call.
+  method, path and body as 200; 409 on another body) in front of one. A test that
+  runs `haij auth login` without `--base-url` replaces `http.DefaultTransport`
+  instead (`cmd/haij/login_next_steps_test.go`). A green suite does not prove the
+  endpoint exists in Rails; check `config/routes.rb` in the monorepo before adding a
+  client call.
 - **Config isolation in tests and manual runs:** `HAIJ_CONFIG_HOME=<dir containing
   config.json>` overrides the profile location. Never test against the real
   `~/.config/haij/config.json`.
 - **`--profile` is stripped before flag parsing** in `main.go` so it can appear anywhere
   on the line. Do not add another global flag without extending `stripGlobalProfile`.
+- **A suggested command names the profile of its line.** A `haij …` command in a line
+  of text or a message goes through `cmdutil.NextCmd` (`envelope.NextCmd` in `authcmd`
+  and `client`), which adds the `--profile` the line named; a breadcrumb and a
+  `Replay` get it where they are printed (#106). A command that spells its own
+  `--profile` prints the name through `envelope.ProfileWord`.
 - **`--json` after the subcommand is canonical** (`haij forms list --json`). The
   top-level parser only sees flags before the first positional, so dispatch rescans
   the tail.

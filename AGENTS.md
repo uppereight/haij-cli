@@ -91,11 +91,12 @@ daily). Nothing else is gated. There is no dev server.
   mirror `Haij::McpToolBuilder`; it now leads and is not kept in parity.
 - **Tests never hit a real server.** Command tests spin up `httptest.Server`
   fixtures. `internal/idemfake` puts haij's Idempotency-Key cache (replay by key,
-  method, path and body as 200; 409 on another body) in front of one. A test that
-  runs `haij auth login` without `--base-url` replaces `http.DefaultTransport`
-  instead (`cmd/haij/login_next_steps_test.go`). A green suite does not prove the
-  endpoint exists in Rails; check `config/routes.rb` in the monorepo before adding a
-  client call.
+  method, path and body as 200; 409 on another body) in front of one. A test whose
+  line would send a request to app.haij.eu (a `haij auth login` without `--base-url`,
+  a command for a profile on that server) replaces `http.DefaultTransport` instead
+  (`cmd/haij/login_next_steps_test.go`, `cmd/haij/suggested_sign_in_test.go`). A green
+  suite does not prove the endpoint exists in Rails; check `config/routes.rb` in the
+  monorepo before adding a client call.
 - **Config isolation in tests and manual runs:** `HAIJ_CONFIG_HOME=<dir containing
   config.json>` overrides the profile location. Never test against the real
   `~/.config/haij/config.json`.
@@ -106,6 +107,13 @@ daily). Nothing else is gated. There is no dev server.
   and `client`), which adds the `--profile` the line named; a breadcrumb and a
   `Replay` get it where they are printed (#106). A command that spells its own
   `--profile` prints the name through `envelope.ProfileWord`.
+- **A suggested sign-in for a stored profile is built in `internal/authcmd/signin.go`**,
+  never written out by hand (#145): `authcmd.SignInCmd`, or `authcmd.EmitNoToken` for
+  the whole answer to a missing key. It names the profile, also when the line does not,
+  and its server unless that is app.haij.eu. For the key in `HAIJ_API_KEY`, which no
+  sign-in replaces, it is `""`. A client that a command makes for a profile gets it
+  through the client's `WithSignIn`, also when it is `""`: that is what makes a 401 say
+  where to replace the key.
 - **`--json` after the subcommand is canonical** (`haij forms list --json`). The
   top-level parser only sees flags before the first positional, so dispatch rescans
   the tail.

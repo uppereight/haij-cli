@@ -206,7 +206,7 @@ func runLogout(args []string, globalProfileFlag string, jsonMode bool, stdout, s
 
 	env := envelope.Success(data, summary,
 		[]envelope.Breadcrumb{
-			{Action: "log back in", Cmd: fmt.Sprintf("haij auth login --profile %s", envelope.ProfileWord(name))},
+			{Action: "log back in", Cmd: signInNamed(name, p)},
 		},
 	)
 	return emit(env, stdout, stderr, jsonMode, 0)
@@ -240,11 +240,7 @@ func runWhoami(args []string, globalProfileFlag string, jsonMode bool, stdout, s
 		return emitProfileError(err, stdout, stderr, jsonMode)
 	}
 	if !p.Authenticated() {
-		return emit(envelope.Failure(
-			"profile_not_authenticated",
-			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, envelope.ProfileWord(res.Name)),
-			map[string]string{"profile": res.Name},
-		), stdout, stderr, jsonMode, 1)
+		return emit(noToken(res.Name, p), stdout, stderr, jsonMode, 1)
 	}
 
 	if res.Source == profile.SourceAPIKeyEnv {
@@ -308,11 +304,7 @@ func runEntitlements(args []string, globalProfileFlag string, jsonMode bool, std
 		return emitProfileError(err, stdout, stderr, jsonMode)
 	}
 	if !p.Authenticated() {
-		return emit(envelope.Failure(
-			"profile_not_authenticated",
-			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, envelope.ProfileWord(res.Name)),
-			map[string]string{"profile": res.Name},
-		), stdout, stderr, jsonMode, 1)
+		return emit(noToken(res.Name, p), stdout, stderr, jsonMode, 1)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

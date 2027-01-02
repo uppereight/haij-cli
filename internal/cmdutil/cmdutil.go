@@ -83,15 +83,8 @@ func ResolveAndPreflight(opts ResolveOptions) Resolved {
 		return Resolved{ExitCode: exit}
 	}
 	if !p.Authenticated() {
-		env := envelope.Failure(
-			"profile_not_authenticated",
-			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, envelope.ProfileWord(res.Name)),
-			map[string]string{"profile": res.Name},
-		)
-		env.Breadcrumbs = []envelope.Breadcrumb{
-			{Action: "login", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key <token>", envelope.ProfileWord(res.Name))},
-		}
-		return Resolved{ExitCode: Emit(env, opts.Stdout, opts.Stderr, opts.JSONMode, 1)}
+		exit := authcmd.EmitNoToken(res.Name, p, opts.Stdout, opts.Stderr, opts.JSONMode)
+		return Resolved{ExitCode: exit}
 	}
 
 	c := opts.Factory(p, res.Name)

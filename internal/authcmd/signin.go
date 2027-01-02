@@ -8,13 +8,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os/exec"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/uppereight/haij-cli/internal/client"
 	"github.com/uppereight/haij-cli/internal/envelope"
+	"github.com/uppereight/haij-cli/internal/profile"
 )
 
 // Version is the binary's version, which cmd/haij sets before Run; the
@@ -98,6 +101,54 @@ func (o revokeOutcome) describe(what, signedIn string) string {
 	default:
 		return "could not reach haij to revoke " + what + ", so it may still be active; " + howTo
 	}
+}
+
+// AtServer is the --base-url of a suggested command that is for baseURL.
+// It is "" for app.haij.eu, where a login goes by itself, and for a profile
+// without an address.
+func AtServer(baseURL string) string {
+	baseURL = strings.TrimRight(baseURL, "/")
+	if baseURL == "" || baseURL == profile.DefaultBaseURL {
+		return ""
+	}
+	return " --base-url " + envelope.ShellQuote(baseURL)
+}
+
+// signIn completes login, a `haij auth login` that names the stored profile
+// p, with what else it takes to sign that profile in again: its server
+// (#145). Every sign-in suggested for a stored profile comes from here.
+func signIn(login string, p *profile.Profile) string {
+	return login + AtServer(p.BaseURL)
+}
+
+// signInNamed is the sign-in to suggest for the stored profile p, with its
+// name after the command's own words.
+func signInNamed(name string, p *profile.Profile) string {
+	return signIn("haij auth login --profile "+envelope.ProfileWord(name), p)
+}
+
+// SignInSteps is cmd, a sign-in, as the next step of a reader who pastes a
+// key made in haij.
+func SignInSteps(action, cmd string) []envelope.Breadcrumb {
+	return []envelope.Breadcrumb{{Action: action, Cmd: cmd + " --api-key <token>"}}
+}
+
+// noToken is the failure for the stored profile p, called name, that holds
+// no key: signed out, or never signed in.
+func noToken(name string, p *profile.Profile) envelope.Envelope {
+	return envelope.Failure(
+		"profile_not_authenticated",
+		fmt.Sprintf("profile %q has no token; run `%s`", name, signInNamed(name, p)),
+		map[string]string{"profile": name},
+	)
+}
+
+// EmitNoToken answers for a stored profile without a key, in every command
+// family, as EmitProfileError does for a profile that is not stored.
+func EmitNoToken(name string, p *profile.Profile, stdout, stderr io.Writer, jsonMode bool) int {
+	env := noToken(name, p)
+	env.Breadcrumbs = SignInSteps("login", signInNamed(name, p))
+	return emit(env, stdout, stderr, jsonMode, 1)
 }
 
 // defaultOpenBrowser opens uri in the person's browser, best-effort:

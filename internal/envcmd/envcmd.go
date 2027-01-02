@@ -158,7 +158,7 @@ func clientFor(globalProfileFlag string, jsonMode bool, stdout, stderr io.Writer
 	if !p.Authenticated() {
 		return nil, authcmd.EmitNoToken(res.Name, p, stdout, stderr, jsonMode), false
 	}
-	c := factory(p, res.Name)
+	c := factory(p, res.Name).WithSignIn(authcmd.SignInCmd(res.Name, p))
 	if exit, ok := preflightEntitlements(c, cfg, res.Name, stdout, stderr, jsonMode); !ok {
 		return nil, exit, false
 	}

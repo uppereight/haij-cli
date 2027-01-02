@@ -118,6 +118,9 @@ func AtServer(baseURL string) string {
 // p, with what else it takes to sign that profile in again: its server
 // (#145). Every sign-in suggested for a stored profile comes from here.
 func signIn(login string, p *profile.Profile) string {
+	if p == nil {
+		return login // it is not stored, so its server is not known
+	}
 	return login + AtServer(p.BaseURL)
 }
 
@@ -127,9 +130,28 @@ func signInNamed(name string, p *profile.Profile) string {
 	return signIn("haij auth login --profile "+envelope.ProfileWord(name), p)
 }
 
+// SignInCmd is the sign-in to suggest for the profile p, called name. A
+// login without --profile writes the profile `default`, so the command
+// names this one: as signInNamed does, or on a line with --profile as
+// NextCmd does, right after haij. p is nil for a profile that is not
+// stored, and name is "" when none is selected. For the key in HAIJ_API_KEY
+// it is "": that key outranks every stored profile, so no sign-in helps.
+func SignInCmd(name string, p *profile.Profile) string {
+	if p != nil && p.FromEnv {
+		return ""
+	}
+	if login := envelope.NextCmd("haij auth login"); login != "haij auth login" || name == "" {
+		return signIn(login, p)
+	}
+	return signInNamed(name, p)
+}
+
 // SignInSteps is cmd, a sign-in, as the next step of a reader who pastes a
-// key made in haij.
+// key made in haij. When there is no sign-in to suggest it is no step.
 func SignInSteps(action, cmd string) []envelope.Breadcrumb {
+	if cmd == "" {
+		return nil
+	}
 	return []envelope.Breadcrumb{{Action: action, Cmd: cmd + " --api-key <token>"}}
 }
 

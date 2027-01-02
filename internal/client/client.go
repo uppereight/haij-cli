@@ -51,7 +51,8 @@ type Config struct {
 // Client is the haij-internal API client. It is intentionally narrow —
 // just the surfaces the CLI exercises today.
 type Client struct {
-	cfg Config
+	cfg    Config
+	signIn string // WithSignIn
 }
 
 // New returns a Client with sane defaults applied to cfg.
@@ -63,6 +64,14 @@ func New(cfg Config) *Client {
 		cfg.UserAgent = "haij-cli/0.0.0"
 	}
 	return &Client{cfg: cfg}
+}
+
+// WithSignIn gives the client the sign-in to suggest for its profile
+// (authcmd.SignInCmd): in an error when the profile has no address, and as
+// the SignIn of the error when haij refuses the key.
+func (c *Client) WithSignIn(cmd string) *Client {
+	c.signIn = cmd
+	return c
 }
 
 // APIError mirrors the API error envelope from spec 27 Phase 1.
@@ -77,6 +86,8 @@ type APIError struct {
 	// RetryAfter is the response's Retry-After header, verbatim (409
 	// ai_busy and 429 rate_limit_exceeded send it); empty when absent.
 	RetryAfter string `json:"-"`
+	// SignIn is the client's WithSignIn when haij refused its key (401).
+	SignIn string `json:"-"`
 }
 
 func (e *APIError) Error() string {
@@ -2303,7 +2314,7 @@ func (c *Client) Entitlements(ctx context.Context) (*Entitlements, error) {
 // the generated SDK lands.
 func (c *Client) Ping(ctx context.Context) error {
 	if c.cfg.BaseURL == "" {
-		return errors.New("client: base_url not configured (run `" + envelope.NextCmd("haij auth login") + "`)")
+		return c.noAddress()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.BaseURL+"/health", nil)
 	if err != nil {
@@ -2342,7 +2353,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 // the endpoints whose 200 and 201 mean different things.
 func (c *Client) doStatus(ctx context.Context, method, path string, query url.Values, body any, idempotencyKey string, out any) (int, error) {
 	if c.cfg.BaseURL == "" {
-		return 0, errors.New("client: base_url not configured (run `" + envelope.NextCmd("haij auth login") + "`)")
+		return 0, c.noAddress()
 	}
 	endpoint, err := url.Parse(c.cfg.BaseURL)
 	if err != nil {
@@ -2404,7 +2415,11 @@ func (c *Client) doStatus(ctx context.Context, method, path string, query url.Va
 	}
 
 	if resp.StatusCode/100 != 2 {
-		return resp.StatusCode, parseAPIError(resp, respBody)
+		apiErr := parseAPIError(resp, respBody)
+		if apiErr.Status == http.StatusUnauthorized {
+			apiErr.SignIn = c.signIn
+		}
+		return resp.StatusCode, apiErr
 	}
 	if out == nil || len(respBody) == 0 {
 		return resp.StatusCode, nil
@@ -2413,6 +2428,16 @@ func (c *Client) doStatus(ctx context.Context, method, path string, query url.Va
 		return resp.StatusCode, fmt.Errorf("client: decode %s: %w", path, err)
 	}
 	return resp.StatusCode, nil
+}
+
+// noAddress is the error of a client whose profile has no address. A
+// sign-in writes one.
+func (c *Client) noAddress() error {
+	signIn := c.signIn
+	if signIn == "" {
+		signIn = envelope.NextCmd("haij auth login")
+	}
+	return errors.New("client: base_url not configured (run `" + signIn + "`)")
 }
 
 func (c *Client) applyHeaders(req *http.Request, idempotencyKey string) {

@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/uppereight/haij-cli/internal/authcmd"
 	"github.com/uppereight/haij-cli/internal/contactscmd"
@@ -153,5 +154,121 @@ func TestSignInNamesServer(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestSignInNamesProfile: after a refused key, for a profile without an
+// address and in haij doctor, the suggested sign-in names the profile and
+// its server. A line that names the profile puts it right after haij, and
+// its sign-in for app.haij.eu stays as it was.
+func TestSignInNamesProfile(t *testing.T) {
+	checked := &profile.Entitlements{CLI: true, MCP: true, CheckedAt: time.Now().UTC().Format(time.RFC3339)}
+	for _, named := range []string{"", signInProfile} {
+		login, doctor := "haij auth login --profile 'acme staging'", "haij doctor"
+		if named != "" {
+			login, doctor = "haij --profile 'acme staging' auth login", "haij --profile 'acme staging' doctor"
+		}
+		for _, tc := range []struct {
+			line   string
+			stored profile.Profile
+			exit   int
+			code   string
+			text   string
+			steps  []string
+		}{
+			// haij refuses the key, in the check before the command and in the command itself
+			{"forms list", profile.Profile{BaseURL: signInServer, Token: "haij_old"}, 1, "entitlement_check_failed",
+				"Invalid or revoked API key.", []string{doctor, login + signInAt + " --api-key <token>"}},
+			{"contacts list", profile.Profile{BaseURL: signInServer, Token: "haij_old"}, 1, "entitlement_check_failed",
+				"Invalid or revoked API key.", []string{doctor, login + signInAt + " --api-key <token>"}},
+			{"forms list", profile.Profile{BaseURL: signInServer, Token: "haij_old", Entitlements: checked}, 4, "unauthorized",
+				"Invalid or revoked API key.", []string{login + signInAt + " --api-key <token>", doctor}},
+			{"forms list", profile.Profile{BaseURL: profile.DefaultBaseURL, Token: "haij_old"}, 1, "entitlement_check_failed",
+				"Invalid or revoked API key.", []string{doctor, login + " --api-key <token>"}},
+			{"contacts list", profile.Profile{BaseURL: profile.DefaultBaseURL, Token: "haij_old"}, 1, "entitlement_check_failed",
+				"Invalid or revoked API key.", []string{doctor, login + " --api-key <token>"}},
+			{"forms list", profile.Profile{BaseURL: profile.DefaultBaseURL, Token: "haij_old", Entitlements: checked}, 4, "unauthorized",
+				"Invalid or revoked API key.", []string{login + " --api-key <token>", doctor}},
+			// no address, so there is no server to name
+			{"forms list", profile.Profile{Token: "haij_old", Entitlements: checked}, 1, "network_error",
+				"client: base_url not configured (run `" + login + "`)", []string{doctor}},
+			{"contacts list", profile.Profile{Token: "haij_old", Entitlements: checked}, 1, "network_error",
+				"client: base_url not configured (run `" + login + "`)", []string{doctor}},
+			{"env pull", profile.Profile{Token: "haij_old", Entitlements: checked}, 1, "network_error",
+				"client: base_url not configured (run `" + login + "`)", []string{doctor}},
+			{"auth entitlements", profile.Profile{Token: "haij_old"}, 1, "network_error",
+				"client: base_url not configured (run `" + login + "`)", []string{doctor}},
+			{"doctor", profile.Profile{BaseURL: signInServer}, 1, "",
+				"token empty; run `" + login + signInAt + "`", []string{login + signInAt + " --api-key <token>"}},
+			{"doctor", profile.Profile{}, 1, "",
+				"token empty; run `" + login + "`", []string{login + " --api-key <token>"}},
+		} {
+			signInHome(t, tc.stored)
+			got := signInRun(t, named, tc.line)
+			if want := (signInAnswer{tc.exit, tc.code, tc.text, tc.steps}); !reflect.DeepEqual(got, want) {
+				t.Errorf("haij %s, --profile %q, with %+v:\n got %+v\nwant %+v", tc.line, named, tc.stored, got, want)
+			}
+		}
+	}
+}
+
+// TestSignInForNoStoredProfile: haij doctor names a selected profile that is
+// not stored, whose server it does not know. When none is selected, or there
+// is no config.json yet, a plain sign-in is right and stays.
+func TestSignInForNoStoredProfile(t *testing.T) {
+	signInHome(t, profile.Profile{BaseURL: signInServer, Token: "haij_old"})
+	for _, tc := range []struct{ env, named, step string }{
+		{"ghost ship", "", "haij auth login --profile 'ghost ship' --api-key <token>"},
+		{"", "ghost ship", "haij --profile 'ghost ship' auth login --api-key <token>"},
+	} {
+		t.Setenv("HAIJ_PROFILE", tc.env)
+		if got := signInRun(t, tc.named, "doctor"); !reflect.DeepEqual(got.steps, []string{tc.step}) {
+			t.Errorf("haij doctor, HAIJ_PROFILE=%q, --profile %q: next steps %q, want %q", tc.env, tc.named, got.steps, tc.step)
+		}
+	}
+	t.Setenv("HAIJ_PROFILE", "")
+	plain := []string{"haij auth login --api-key <token>"}
+	if err := profile.Save(&profile.Config{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := signInRun(t, "", "doctor"); !reflect.DeepEqual(got.steps, plain) {
+		t.Errorf("haij doctor, no profile selected: next steps %q, want %q", got.steps, plain)
+	}
+	t.Setenv("HAIJ_CONFIG_HOME", t.TempDir())
+	t.Setenv("HAIJ_PROFILE", signInProfile)
+	if got := signInRun(t, "", "doctor"); !reflect.DeepEqual(got.steps, plain) {
+		t.Errorf("haij doctor, no config.json: next steps %q, want %q", got.steps, plain)
+	}
+}
+
+// TestNoSignInForEnvKey: the key in HAIJ_API_KEY outranks every stored
+// profile, so no sign-in helps when haij refuses it or is down, and none is
+// suggested. A stored profile with the name that haij gives to that
+// key's profile is one like any other.
+func TestNoSignInForEnvKey(t *testing.T) {
+	signInHome(t, profile.Profile{})
+	for _, tc := range []struct{ server, line, skip string }{ // skip leaves out the check before a command
+		{signInServer, "forms list", ""},
+		{signInServer, "contacts list", ""},
+		{signInServer, "forms list", "1"},
+		{signInServer, "contacts list", "1"},
+		{"http://down.example.com", "forms list", ""},
+		{"http://down.example.com", "contacts list", ""},
+	} {
+		t.Setenv("HAIJ_API_KEY", "haij_env")
+		t.Setenv("HAIJ_BASE_URL", tc.server)
+		t.Setenv("HAIJ_SKIP_ENTITLEMENT_CHECK", tc.skip)
+		if got := signInRun(t, "", tc.line); got.exit == 0 || !reflect.DeepEqual(got.steps, []string{"haij doctor"}) {
+			t.Errorf("haij %s on %s, HAIJ_SKIP_ENTITLEMENT_CHECK=%q: exit=%d, next steps %q, want only haij doctor", tc.line, tc.server, tc.skip, got.exit, got.steps)
+		}
+	}
+	if err := profile.Save(&profile.Config{Profiles: map[string]*profile.Profile{
+		profile.EnvProfileName: {BaseURL: signInServer, Token: "haij_old"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"haij --profile env doctor", "haij --profile env auth login" + signInAt + " --api-key <token>"}
+	if got := signInRun(t, profile.EnvProfileName, "contacts list"); !reflect.DeepEqual(got.steps, want) {
+		t.Errorf("haij contacts list --profile env, beside HAIJ_API_KEY: next steps %q, want %q", got.steps, want)
 	}
 }

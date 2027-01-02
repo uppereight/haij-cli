@@ -309,7 +309,7 @@ func runEntitlements(args []string, globalProfileFlag string, jsonMode bool, std
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	ent, err := loginFactory(p.BaseURL, p.Token).Entitlements(ctx)
+	ent, err := loginFactory(p.BaseURL, p.Token).WithSignIn(SignInCmd(res.Name, p)).Entitlements(ctx)
 	if err != nil {
 		// cmdutil.EmitClientError's mapping; authcmd cannot import cmdutil
 		// (cmdutil imports it).

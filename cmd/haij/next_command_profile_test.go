@@ -353,6 +353,9 @@ func TestNextCommandsNameProfile(t *testing.T) {
 		if bare == tc.want {
 			continue // it stays without the profile
 		}
+		if tc.how == "no address" {
+			bare = "run `haij auth login@`" // a sign-in names its profile on every line (#145)
+		}
 		if _, out := h.run(t, tc.how, line...); !strings.Contains(out, bare) {
 			t.Errorf("haij %s (%s) without --profile: want %q in\n%s", tc.line, tc.how, bare, out)
 		}

@@ -53,6 +53,10 @@ type Result struct {
 	// 200, or the key has no owner, so it cannot send tests or request
 	// sends.
 	Key Check `json:"key"`
+
+	// signIn is the sign-in to suggest: for the selected profile, stored or
+	// not, or a plain one when none is selected.
+	signIn string
 }
 
 // Run dispatches `haij doctor`.
@@ -101,6 +105,7 @@ func runChecks(flagProfile, envProfile string) (Result, int) {
 		Flag: flagProfile,
 		Env:  envProfile,
 	})
+	res.signIn = authcmd.SignInCmd(resolution.Name, p)
 	if err != nil {
 		// Synthesize a result with all keys present, profile failing.
 		res.Profile = Check{OK: false, Detail: humanize(err)}
@@ -123,7 +128,7 @@ func runChecks(flagProfile, envProfile string) (Result, int) {
 	if p.Authenticated() {
 		res.Token = Check{OK: true, Detail: "token present (length " + strconv.Itoa(len(p.Token)) + ")"}
 	} else {
-		res.Token = Check{OK: false, Detail: "token empty; run `" + cmdutil.NextCmd("haij auth login") + "`"}
+		res.Token = Check{OK: false, Detail: "token empty; run `" + res.signIn + "`"}
 	}
 
 	if p.BaseURL == "" {
@@ -275,11 +280,8 @@ func summaryLine(r Result) string {
 }
 
 func breadcrumbs(r Result) []envelope.Breadcrumb {
-	if !r.Profile.OK {
-		return []envelope.Breadcrumb{{Action: "login", Cmd: "haij auth login --api-key <token>"}}
-	}
-	if !r.Token.OK {
-		return []envelope.Breadcrumb{{Action: "login", Cmd: "haij auth login --api-key <token>"}}
+	if !r.Profile.OK || !r.Token.OK {
+		return authcmd.SignInSteps("login", r.signIn)
 	}
 	if !r.TLS.OK || !r.APIPingMS.OK {
 		return []envelope.Breadcrumb{
@@ -337,10 +339,6 @@ func humanize(err error) string {
 func MarshalResult(r Result) ([]byte, error) {
 	return json.MarshalIndent(r, "", "  ")
 }
-
-// silence unused import warning on go vet for authcmd (kept for future
-// shared error mapping).
-var _ = authcmd.EmitProfileError
 
 const helpText = `Usage: haij doctor [flags]
 

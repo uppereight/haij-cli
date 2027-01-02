@@ -87,7 +87,7 @@ func ResolveAndPreflight(opts ResolveOptions) Resolved {
 		return Resolved{ExitCode: exit}
 	}
 
-	c := opts.Factory(p, res.Name)
+	c := opts.Factory(p, res.Name).WithSignIn(authcmd.SignInCmd(res.Name, p))
 
 	if !opts.SkipPreflight {
 		if exit, ok := preflight(c, cfg, res.Name, opts.Stdout, opts.Stderr, opts.JSONMode); !ok {
@@ -122,10 +122,8 @@ func preflight(c *client.Client, cfg *profile.Config, name string, stdout, stder
 		return Emit(env, stdout, stderr, jsonMode, 3), false
 	}
 	env := envelope.Failure("entitlement_check_failed", err.Error(), nil)
-	env.Breadcrumbs = []envelope.Breadcrumb{
-		{Action: "diagnose", Cmd: "haij doctor"},
-		{Action: "log in again", Cmd: "haij auth login --api-key <token>"},
-	}
+	env.Breadcrumbs = append([]envelope.Breadcrumb{{Action: "diagnose", Cmd: "haij doctor"}},
+		authcmd.SignInSteps("log in again", authcmd.SignInCmd(name, cfg.Profiles[name]))...)
 	return Emit(env, stdout, stderr, jsonMode, 1), false
 }
 

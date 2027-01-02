@@ -18,6 +18,7 @@ import (
 	"github.com/uppereight/haij-cli/internal/envelope"
 	"github.com/uppereight/haij-cli/internal/formscmd"
 	"github.com/uppereight/haij-cli/internal/linkcmd"
+	"github.com/uppereight/haij-cli/internal/mcpcmd"
 	"github.com/uppereight/haij-cli/internal/profile"
 )
 
@@ -73,7 +74,7 @@ func signInHome(t *testing.T, p profile.Profile) {
 type signInAnswer struct {
 	exit  int
 	code  string   // the error's
-	text  string   // the error's message, or what haij doctor says about the token
+	text  string   // the error's message, what haij doctor says about the token, or a tool's answer
 	steps []string // the commands to run next
 }
 
@@ -90,6 +91,10 @@ func signInRun(t *testing.T, named, line string) signInAnswer {
 	family := map[string]func([]string, string, bool, io.Writer, io.Writer) int{
 		"auth": authcmd.Run, "contacts": contactscmd.Run, "doctor": doctorcmd.Run,
 		"env": envcmd.Run, "forms": formscmd.Run, "link": linkcmd.Run,
+		"mcp": func(args []string, named string, asJSON bool, stdout, stderr io.Writer) int {
+			call := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"haij_list_forms","arguments":{}}}`)
+			return mcpcmd.RunServe(args[1:], named, asJSON, call, stdout, stderr)
+		},
 	}[args[0]]
 	var stdout, stderr bytes.Buffer
 	got := signInAnswer{exit: family(args[1:], named, true, &stdout, &stderr)}
@@ -99,11 +104,17 @@ func signInRun(t *testing.T, named, line string) signInAnswer {
 		} `json:"data"`
 		Breadcrumbs []envelope.Breadcrumb `json:"breadcrumbs"`
 		Error       *envelope.Error       `json:"error"`
+		Result      struct {
+			Content []struct{ Text string } `json:"content"`
+		} `json:"result"` // a tool call of haij mcp serve
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
 		t.Fatalf("haij %s: %v\n%s%s", line, err, stdout.String(), stderr.String())
 	}
 	got.text = env.Data.Token.Detail
+	for _, c := range env.Result.Content {
+		got.text += c.Text
+	}
 	if env.Error != nil {
 		got.code, got.text = env.Error.Code, env.Error.Message
 	}
@@ -270,5 +281,44 @@ func TestNoSignInForEnvKey(t *testing.T) {
 	want := []string{"haij --profile env doctor", "haij --profile env auth login" + signInAt + " --api-key <token>"}
 	if got := signInRun(t, profile.EnvProfileName, "contacts list"); !reflect.DeepEqual(got.steps, want) {
 		t.Errorf("haij contacts list --profile env, beside HAIJ_API_KEY: next steps %q, want %q", got.steps, want)
+	}
+}
+
+// TestRefusedEnvKeyMessage: when haij refuses the key in HAIJ_API_KEY, the
+// message says so, and that it has to be replaced there.
+func TestRefusedEnvKeyMessage(t *testing.T) {
+	signInHome(t, profile.Profile{BaseURL: signInServer, Token: "haij_old"})
+	t.Setenv("HAIJ_API_KEY", "haij_env")
+	t.Setenv("HAIJ_BASE_URL", signInServer)
+	const want = "the key in HAIJ_API_KEY was refused: Invalid or revoked API key. " +
+		"Replace it there with a new one, made in haij under Settings → API keys, or check HAIJ_BASE_URL"
+	for _, tc := range []struct {
+		line, skip string // skip leaves out the check before a command
+		exit       int
+		code       string
+	}{
+		{"forms list", "", 1, "entitlement_check_failed"},
+		{"contacts list", "", 1, "entitlement_check_failed"},
+		{"env pull", "", 1, "entitlement_check_failed"},
+		{"forms list", "1", 4, "unauthorized"},
+		{"contacts list", "1", 4, "unauthorized"},
+		{"env pull", "1", 4, "unauthorized"},
+		{"auth whoami", "", 4, "unauthorized"},
+		{"auth entitlements", "", 4, "unauthorized"},
+		{"mcp serve", "", 1, "entitlement_check_failed"},
+		{"mcp serve", "1", 0, ""}, // it starts, and a tool gets the refusal
+	} {
+		t.Setenv("HAIJ_SKIP_ENTITLEMENT_CHECK", tc.skip)
+		if got := signInRun(t, "", tc.line); got.exit != tc.exit || got.code != tc.code || got.text != want {
+			t.Errorf("haij %s, HAIJ_SKIP_ENTITLEMENT_CHECK=%q: exit=%d code=%q %q, want %d %q %q", tc.line, tc.skip, got.exit, got.code, got.text, tc.exit, tc.code, want)
+		}
+	}
+	// For a stored profile, and when haij is down, the message stays haij's.
+	if got := signInRun(t, signInProfile, "contacts list"); got.text != "Invalid or revoked API key." {
+		t.Errorf("haij contacts list --profile %q, beside HAIJ_API_KEY: %q", signInProfile, got.text)
+	}
+	t.Setenv("HAIJ_BASE_URL", "http://down.example.com")
+	if got := signInRun(t, "", "contacts list"); got.text != "Try again later." {
+		t.Errorf("haij contacts list, while haij is down: %q", got.text)
 	}
 }

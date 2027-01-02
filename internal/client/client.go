@@ -53,6 +53,7 @@ type Config struct {
 type Client struct {
 	cfg    Config
 	signIn string // WithSignIn
+	envKey bool   // the key is the one in HAIJ_API_KEY
 }
 
 // New returns a Client with sane defaults applied to cfg.
@@ -68,9 +69,11 @@ func New(cfg Config) *Client {
 
 // WithSignIn gives the client the sign-in to suggest for its profile
 // (authcmd.SignInCmd): in an error when the profile has no address, and as
-// the SignIn of the error when haij refuses the key.
+// the SignIn of the error when haij refuses the key. "" says that the key
+// is the one in HAIJ_API_KEY, which no sign-in replaces; that error then
+// says where to replace it.
 func (c *Client) WithSignIn(cmd string) *Client {
-	c.signIn = cmd
+	c.signIn, c.envKey = cmd, cmd == ""
 	return c
 }
 
@@ -2418,6 +2421,10 @@ func (c *Client) doStatus(ctx context.Context, method, path string, query url.Va
 		apiErr := parseAPIError(resp, respBody)
 		if apiErr.Status == http.StatusUnauthorized {
 			apiErr.SignIn = c.signIn
+			if c.envKey {
+				apiErr.Message = "the key in HAIJ_API_KEY was refused: " + strings.TrimRight(apiErr.Error(), ". ") +
+					". Replace it there with a new one, made in haij under Settings → API keys, or check HAIJ_BASE_URL"
+			}
 		}
 		return resp.StatusCode, apiErr
 	}

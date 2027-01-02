@@ -635,13 +635,13 @@ func emit(env envelope.Envelope, stdout, stderr io.Writer, jsonMode bool, exit i
 func fillFromServer(p *profile.Profile, stdout, stderr io.Writer, jsonMode bool) (int, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	w, err := loginFactory(p.BaseURL, p.Token).Whoami(ctx)
+	w, err := loginFactory(p.BaseURL, p.Token).WithSignIn("").Whoami(ctx)
 	if err != nil {
 		var apiErr *client.APIError
 		if errors.As(err, &apiErr) && apiErr.Status == 401 {
 			env := envelope.Failure(
 				"unauthorized",
-				"HAIJ_API_KEY was rejected — check the key and HAIJ_BASE_URL",
+				apiErr.Message,
 				map[string]string{"base_url": p.BaseURL},
 			)
 			env.Breadcrumbs = []envelope.Breadcrumb{

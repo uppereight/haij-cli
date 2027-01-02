@@ -174,18 +174,10 @@ func RunWith(args []string, globalProfileFlag string, jsonMode bool, stdout, std
 		return authcmd.EmitProfileError(err, stdout, stderr, jsonMode)
 	}
 	if !p.Authenticated() {
-		env := envelope.Failure(
-			"profile_not_authenticated",
-			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, envelope.ProfileWord(res.Name)),
-			map[string]string{"profile": res.Name},
-		)
-		env.Breadcrumbs = []envelope.Breadcrumb{
-			{Action: "login", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key <token>", envelope.ProfileWord(res.Name))},
-		}
-		return emit(env, stdout, stderr, jsonMode, 1)
+		return authcmd.EmitNoToken(res.Name, p, stdout, stderr, jsonMode)
 	}
 
-	c := factory(p, res.Name)
+	c := factory(p, res.Name).WithSignIn(authcmd.SignInCmd(res.Name, p))
 
 	// 24h cached entitlement re-check (spec 30 tests #14, #15). This
 	// runs BEFORE the actual command call so plan_not_entitled / fail-
@@ -224,10 +216,8 @@ func preflightEntitlements(c *client.Client, cfg *profile.Config, name string, s
 	// No cached snapshot AND fetch failed — treat as a fatal network
 	// error so the operator sees the underlying cause.
 	env := envelope.Failure("entitlement_check_failed", err.Error(), nil)
-	env.Breadcrumbs = []envelope.Breadcrumb{
-		{Action: "diagnose", Cmd: "haij doctor"},
-		{Action: "log in again", Cmd: "haij auth login --api-key <token>"},
-	}
+	env.Breadcrumbs = append([]envelope.Breadcrumb{{Action: "diagnose", Cmd: "haij doctor"}},
+		authcmd.SignInSteps("log in again", authcmd.SignInCmd(name, cfg.Profiles[name]))...)
 	return emit(env, stdout, stderr, jsonMode, 1), false
 }
 
@@ -989,10 +979,7 @@ func breadcrumbsForError(e *client.APIError, retry []envelope.Breadcrumb) []enve
 			{Action: "list forms", Cmd: "haij forms list"},
 		}
 	case e.Status == 401, e.Code == "unauthorized":
-		return []envelope.Breadcrumb{
-			{Action: "log in", Cmd: "haij auth login --api-key <token>"},
-			{Action: "diagnose", Cmd: "haij doctor"},
-		}
+		return append(authcmd.SignInSteps("log in", e.SignIn), envelope.Breadcrumb{Action: "diagnose", Cmd: "haij doctor"})
 	case e.Status == 403, e.Code == "forbidden":
 		return []envelope.Breadcrumb{
 			{Action: "check entitlements", Cmd: "haij doctor"},

@@ -39,6 +39,10 @@ type Profile struct {
 	Plan         string        `json:"plan,omitempty"`
 	Scopes       []string      `json:"scopes,omitempty"`
 	Entitlements *Entitlements `json:"entitlements,omitempty"`
+
+	// FromEnv marks the profile that HAIJ_API_KEY makes: it is not stored,
+	// so no sign-in changes its key.
+	FromEnv bool `json:"-"`
 }
 
 // Entitlements is the cached plan-feature snapshot refreshed every 24h
@@ -252,7 +256,7 @@ func fromAPIKeyEnv(key string) (*Profile, *Config, Resolution, error) {
 	if base == "" {
 		base = DefaultBaseURL
 	}
-	p := &Profile{BaseURL: base, Token: key}
+	p := &Profile{BaseURL: base, Token: key, FromEnv: true}
 	cfg := &Config{
 		Profiles:       map[string]*Profile{EnvProfileName: p},
 		DefaultProfile: EnvProfileName,

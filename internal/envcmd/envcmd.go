@@ -156,17 +156,9 @@ func clientFor(globalProfileFlag string, jsonMode bool, stdout, stderr io.Writer
 		return nil, authcmd.EmitProfileError(err, stdout, stderr, jsonMode), false
 	}
 	if !p.Authenticated() {
-		env := envelope.Failure(
-			"profile_not_authenticated",
-			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, envelope.ProfileWord(res.Name)),
-			map[string]string{"profile": res.Name},
-		)
-		env.Breadcrumbs = []envelope.Breadcrumb{
-			{Action: "login", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key <token>", envelope.ProfileWord(res.Name))},
-		}
-		return nil, emit(env, stdout, stderr, jsonMode, 1), false
+		return nil, authcmd.EmitNoToken(res.Name, p, stdout, stderr, jsonMode), false
 	}
-	c := factory(p, res.Name)
+	c := factory(p, res.Name).WithSignIn(authcmd.SignInCmd(res.Name, p))
 	if exit, ok := preflightEntitlements(c, cfg, res.Name, stdout, stderr, jsonMode); !ok {
 		return nil, exit, false
 	}

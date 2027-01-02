@@ -75,15 +75,7 @@ func Run(args []string, globalProfileFlag string, jsonMode bool, stdout, stderr 
 		return authcmd.EmitProfileError(err, stdout, stderr, jsonMode)
 	}
 	if !p.Authenticated() {
-		env := envelope.Failure(
-			"profile_not_authenticated",
-			fmt.Sprintf("profile %q has no token; run `haij auth login --profile %s`", res.Name, envelope.ProfileWord(res.Name)),
-			map[string]string{"profile": res.Name},
-		)
-		env.Breadcrumbs = []envelope.Breadcrumb{
-			{Action: "login", Cmd: fmt.Sprintf("haij auth login --profile %s --api-key <token>", envelope.ProfileWord(res.Name))},
-		}
-		return emit(env, stdout, stderr, jsonMode, 1)
+		return authcmd.EmitNoToken(res.Name, p, stdout, stderr, jsonMode)
 	}
 
 	if defaultFormID == "" {
